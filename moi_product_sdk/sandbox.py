@@ -43,6 +43,12 @@ class SandboxService(WorkspaceScopedService):
         body = json_format.MessageToDict(request, preserving_proto_field_name=True)
         return _product_message(self._request("PATCH", f"/admin/agent-sandboxes/{_path_id(sandbox_id)}/network", body), AgentSandbox(), "sandbox data")
 
+    def admin_stop(self, sandbox_id: str) -> AgentSandbox:
+        return _product_message(self._request("POST", f"/admin/agent-sandboxes/{_path_id(sandbox_id)}/stop"), AgentSandbox(), "sandbox data")
+
+    def admin_start(self, sandbox_id: str) -> AgentSandbox:
+        return _product_message(self._request("POST", f"/admin/agent-sandboxes/{_path_id(sandbox_id)}/start"), AgentSandbox(), "sandbox data")
+
     def terminal_token(self, sandbox_id: str) -> SandboxTerminalToken:
         return _product_message(self._request("GET", f"/agent-sandboxes/{_path_id(sandbox_id)}/terminal"), SandboxTerminalToken(), "sandbox terminal token data")
 

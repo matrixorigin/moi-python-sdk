@@ -43,14 +43,16 @@ class DashboardListContractTest(unittest.TestCase):
             self.assertEqual(len(dashboard.sources[0].affected_charts), 1)
             self.assertEqual(len(dashboard.charts), 1)
             self.assertTrue(dashboard.charts[0].alert_enabled)
-            self.assertEqual(len(dashboard.alerts), 1)
+            self.assertEqual(dashboard.alerts.__len__(), 1)
             self.assertEqual(dashboard.active_alert_count, 1)
+            self.assertTrue(dashboard.published)
         else:
             self.assertEqual(dashboard.lifecycle_status, "deleting")
             self.assertEqual(len(dashboard.sources), 0)
             self.assertEqual(len(dashboard.charts), 0)
             self.assertEqual(len(dashboard.alerts), 0)
             self.assertEqual(dashboard.active_alert_count, 0)
+            self.assertFalse(dashboard.published)
 
     def _decode(self, data):
         return sdk_client._product_message(

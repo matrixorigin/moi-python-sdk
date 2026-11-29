@@ -1,0 +1,380 @@
+[
+  {
+    "name": "native source conflict preserves nested tables",
+    "operation": "update",
+    "input": {
+      "name": "replacement",
+      "sources": [
+        {
+          "table_id": 9007199254740995
+        }
+      ]
+    },
+    "status": 409,
+    "response": {
+      "code": 4,
+      "message": "模拟：来源仍被图表使用",
+      "details": {
+        "reason": "DATA_DASHBOARD_SOURCE_IN_USE",
+        "domain": "moi-core.catalog.data_dashboard",
+        "request_id": "owner-detail-request",
+        "tables": [
+          {
+            "table_id": 9007199254740993,
+            "database_name": "analytics",
+            "table_name": "0007",
+            "charts": [
+              {
+                "id": "chart-1",
+                "name": "Revenue"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "expected_code": "4"
+  },
+  {
+    "name": "Product business rejection envelope decoding",
+    "operation": "update",
+    "input": {
+      "name": "replacement",
+      "sources": [
+        {
+          "table_id": 9007199254740995
+        }
+      ]
+    },
+    "status": 200,
+    "response": {
+      "code": 4,
+      "message": "模拟：来源仍被图表使用",
+      "details": {
+        "reason": "DATA_DASHBOARD_SOURCE_IN_USE",
+        "domain": "moi-core.catalog.data_dashboard",
+        "request_id": "owner-detail-request",
+        "tables": [
+          {
+            "table_id": 9007199254740993,
+            "database_name": "analytics",
+            "table_name": "0007",
+            "charts": [
+              {
+                "id": "chart-1",
+                "name": "Revenue"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "expected_code": "4"
+  },
+  {
+    "name": "typed diagnostic values and A2A correlation",
+    "operation": "update",
+    "input": {
+      "name": "replacement",
+      "sources": [
+        {
+          "table_id": 9007199254740995
+        }
+      ]
+    },
+    "status": 400,
+    "response": {
+      "code": "ErrParamInvalid",
+      "msg": "模拟：保留诊断值",
+      "details": {
+        "reason": "VALIDATION_REJECTED",
+        "domain": "product",
+        "task_id": "old-task",
+        "metadata": {
+          "id": 9007199254740993,
+          "count": 0,
+          "ratio": 1.25,
+          "enabled": false,
+          "nullable": null,
+          "values": [],
+          "context": {},
+          "text": "0007"
+        }
+      },
+      "data": {
+        "diagnostics": [
+          {
+            "field": "name",
+            "reason": "required"
+          }
+        ]
+      }
+    },
+    "expected_code": "ErrParamInvalid",
+    "follow_task_id": "current-task"
+  },
+  {
+    "name": "flat string diagnostics remain unchanged",
+    "operation": "update",
+    "input": {
+      "name": "replacement",
+      "sources": [
+        {
+          "table_id": 9007199254740995
+        }
+      ]
+    },
+    "status": 403,
+    "response": {
+      "code": "ErrForbidden",
+      "message": "模拟：访问被拒绝",
+      "details": {
+        "reason": "ACCESS_DENIED",
+        "domain": "product",
+        "field": "source"
+      }
+    },
+    "expected_code": "ErrForbidden"
+  },
+  {
+    "name": "explicit null details remain empty",
+    "operation": "update",
+    "input": {
+      "name": "replacement",
+      "sources": [
+        {
+          "table_id": 9007199254740995
+        }
+      ]
+    },
+    "status": 400,
+    "response": {
+      "code": "ErrParamInvalid",
+      "msg": "模拟：无诊断详情",
+      "details": null,
+      "data": null
+    },
+    "expected_code": "ErrParamInvalid"
+  },
+  {
+    "name": "absent details remain empty",
+    "operation": "update",
+    "input": {
+      "name": "replacement",
+      "sources": [
+        {
+          "table_id": 9007199254740995
+        }
+      ]
+    },
+    "status": 404,
+    "response": {
+      "code": "ErrNotFound",
+      "message": "模拟：不存在"
+    },
+    "expected_code": "ErrNotFound"
+  },
+  {
+    "name": "download error preserves owner diagnostics",
+    "operation": "download-chart-result",
+    "input": null,
+    "status": 409,
+    "response": {
+      "code": "ErrDataDashboardRefreshPaused",
+      "message": "模拟：刷新已暂停",
+      "details": {
+        "reason": "DASHBOARD_REFRESH_PAUSED",
+        "domain": "dashboard",
+        "chart_id": "chart-1"
+      }
+    },
+    "expected_code": "ErrDataDashboardRefreshPaused"
+  },
+  {
+    "name": "array details are a broken envelope",
+    "operation": "update",
+    "input": {
+      "name": "replacement",
+      "sources": [
+        {
+          "table_id": 9007199254740995
+        }
+      ]
+    },
+    "status": 409,
+    "response": {
+      "code": "ErrConflict",
+      "msg": "RAW-SECRET",
+      "details": []
+    },
+    "expected_code": "ErrResponseInvalid"
+  },
+  {
+    "name": "existing reason string contract remains enforced",
+    "operation": "update",
+    "input": {
+      "name": "replacement",
+      "sources": [
+        {
+          "table_id": 9007199254740995
+        }
+      ]
+    },
+    "status": 409,
+    "response": {
+      "code": "ErrConflict",
+      "msg": "RAW-SECRET",
+      "details": {
+        "reason": false
+      }
+    },
+    "expected_code": "ErrResponseInvalid"
+  },
+  {
+    "name": "broken business envelope keeps HTTP status",
+    "operation": "update",
+    "input": {
+      "name": "replacement",
+      "sources": [
+        {
+          "table_id": 9007199254740995
+        }
+      ]
+    },
+    "status": 200,
+    "response": {
+      "code": 4,
+      "message": "RAW-SECRET",
+      "details": 17
+    },
+    "expected_code": "ErrResponseInvalid"
+  },
+  {
+    "name": "publish chart forbidden preserves denied_charts",
+    "operation": "publish-data-dashboard",
+    "input": {
+      "name": "外研社运营看板",
+      "selected_chart_ids": [
+        "chart-1",
+        "chart-2"
+      ],
+      "api_key": "sk-restricted"
+    },
+    "status": 403,
+    "response": {
+      "code": "ErrDataDashboardPublishChartForbidden",
+      "msg": "模拟：所选图表无查询权限",
+      "details": {
+        "reason": "DATA_DASHBOARD_PUBLISH_CHART_FORBIDDEN",
+        "request_id": "owner-detail-request",
+        "denied_charts": [
+          {
+            "id": "chart-1",
+            "name": "Revenue"
+          },
+          {
+            "id": "chart-2",
+            "name": "Orders"
+          }
+        ]
+      }
+    },
+    "expected_code": "ErrDataDashboardPublishChartForbidden"
+  },
+  {
+    "name": "publish invalid API key preserves 422 owner code",
+    "operation": "publish-data-dashboard",
+    "input": {
+      "name": "外研社运营看板",
+      "selected_chart_ids": [
+        "chart-1"
+      ],
+      "api_key": "sk-invalid"
+    },
+    "status": 422,
+    "response": {
+      "code": "ErrDataDashboardPublishAPIKeyInvalid",
+      "msg": "模拟：API Key 无效或已过期"
+    },
+    "expected_code": "ErrDataDashboardPublishAPIKeyInvalid"
+  },
+  {
+    "name": "publish forbidden API key preserves 403 owner code",
+    "operation": "publish-data-dashboard",
+    "input": {
+      "name": "外研社运营看板",
+      "selected_chart_ids": [
+        "chart-1"
+      ],
+      "api_key": "sk-no-workspace"
+    },
+    "status": 403,
+    "response": {
+      "code": "ErrDataDashboardPublishAPIKeyForbidden",
+      "msg": "模拟：API Key 无当前看板权限"
+    },
+    "expected_code": "ErrDataDashboardPublishAPIKeyForbidden"
+  },
+  {
+    "name": "publish service unavailable preserves 503 owner code",
+    "operation": "publish-data-dashboard",
+    "input": {
+      "name": "外研社运营看板",
+      "selected_chart_ids": [
+        "chart-1"
+      ],
+      "reuse_api_key": true
+    },
+    "status": 503,
+    "response": {
+      "code": "ErrDashboardNotConfigured",
+      "msg": "模拟：认证服务暂不可用"
+    },
+    "expected_code": "ErrDashboardNotConfigured"
+  },
+  {
+    "name": "public dashboard link not found strips credentials and preserves 404",
+    "operation": "get-public-data-dashboard",
+    "input": null,
+    "status": 404,
+    "response": {
+      "code": "ErrDataDashboardPublicLinkNotFound",
+      "msg": "模拟：公开链接不存在或已失效"
+    },
+    "expected_code": "ErrDataDashboardPublicLinkNotFound"
+  },
+  {
+    "name": "public chart result expired credential strips credentials and preserves 403",
+    "operation": "get-public-data-dashboard-chart-result",
+    "input": null,
+    "status": 403,
+    "response": {
+      "code": "ErrDataDashboardPublicCredentialExpired",
+      "msg": "模拟：访问凭据已失效，请联系发布者更新"
+    },
+    "expected_code": "ErrDataDashboardPublicCredentialExpired"
+  },
+  {
+    "name": "public chart result unpublished chart preserves 404",
+    "operation": "get-public-data-dashboard-chart-result",
+    "input": null,
+    "status": 404,
+    "response": {
+      "code": "ErrDataDashboardNotFound",
+      "msg": "模拟：图表未公开或不存在"
+    },
+    "expected_code": "ErrDataDashboardNotFound"
+  },
+  {
+    "name": "public dashboard broken error envelope returns ErrResponseInvalid",
+    "operation": "get-public-data-dashboard",
+    "input": null,
+    "status": 502,
+    "response": {
+      "code": "ErrBadGateway",
+      "msg": "RAW-SECRET",
+      "details": []
+    },
+    "expected_code": "ErrResponseInvalid"
+  }
+]

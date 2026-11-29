@@ -97,11 +97,11 @@ class AgentPluginHTTPContractTest(unittest.TestCase):
             elif operation == "store-plugin-secret":
                 result = service.store_plugin_secret(scenario["connection_id"], self._request(operation, data))
             elif operation == "begin-plugin-oauth":
-                result = service.begin_plugin_oauth(scenario["connection_id"], data["expected_version"])
+                result = service.begin_plugin_oauth(scenario["connection_id"], data["expected_version"], setup_operation_id=data.get("setup_operation_id", ""))
             elif operation == "poll-plugin-oauth":
                 result = service.poll_plugin_oauth(scenario["connection_id"], scenario["attempt_id"], data["expected_version"])
             elif operation == "disconnect-plugin-connection":
-                result = service.disconnect_plugin_connection(scenario["connection_id"], data["expected_generation"])
+                result = service.disconnect_plugin_connection(scenario["connection_id"], data["expected_generation"], setup_operation_id=data.get("setup_operation_id", ""))
             else:
                 self.fail(f"unknown operation {operation}")
         except sdk.Error as error:

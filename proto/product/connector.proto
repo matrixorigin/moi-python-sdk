@@ -6,6 +6,21 @@ import "google/protobuf/struct.proto";
 
 option go_package = "github.com/matrixorigin/moi-go-sdk/v5/product";
 
+// Table-level options returned to every client of connector import.
+message ConnectorImportModeCapability {
+  string run_mode = 1 [json_name = "run_mode"];
+  string sync_strategy = 2 [json_name = "sync_strategy"];
+  optional bool available = 3;
+  repeated string reason_codes = 4 [json_name = "reason_codes"];
+  repeated string realtime_start_modes = 5 [json_name = "realtime_start_modes"];
+  bool configurable_watermark_order = 6 [json_name = "configurable_watermark_order"];
+  repeated string lookback_watermark_types = 7 [json_name = "lookback_watermark_types"];
+  bool row_limit_without_stable_key = 8 [json_name = "row_limit_without_stable_key"];
+  bool map_all_source_primary_keys = 9 [json_name = "map_all_source_primary_keys"];
+  string reader = 10;
+  string reader_name = 11 [json_name = "reader_name"];
+}
+
 message DBListDatabasesResult {
   repeated string databases = 1;
 }
@@ -220,6 +235,8 @@ message ImportTask {
   string target_path_state = 44 [json_name = "target_path_state"];
   string target_path_error_code = 45 [json_name = "target_path_error_code"];
   string target_path_error_summary = 46 [json_name = "target_path_error_summary"];
+  string connector_edit_version = 48 [json_name = "connector_edit_version"];
+  bool connector_edit_pending = 49 [json_name = "connector_edit_pending"];
   repeated string allowed_actions = 47 [json_name = "allowed_actions"];
 }
 

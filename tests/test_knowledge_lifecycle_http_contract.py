@@ -253,6 +253,11 @@ class KnowledgeLifecycleHTTPContractTest(unittest.TestCase):
             elif operation == "reembed-segments":
                 base = sdk.SemanticModelSegmentBase(input_value["if_match"])
                 result = service.reembed_segments(input_value["model_id"], input_value["source_id"], base)
+            elif operation == "get-embedding-settings":
+                result = service.get_embedding_settings(input_value["model_id"])
+            elif operation == "submit-embedding-update":
+                request = sdk.KnowledgeEmbeddingUpdateRequest(**input_value["embedding_update"])
+                result = service.submit_embedding_update(input_value["model_id"], request)
             elif operation == "validate":
                 result = service.validate(input_value["model_id"])
             else:

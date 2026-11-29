@@ -115,6 +115,50 @@ message DataDashboard {
   repeated DataDashboardAlert alerts = 9 [json_name = "alerts"];
   int64 active_alert_count = 10 [json_name = "active_alert_count"];
   string lifecycle_status = 11 [json_name = "LifecycleStatus"];
+  bool published = 12 [json_name = "published"];
+}
+
+// 发布配置请求：api_key 为空且 reuse_api_key 为 true 时复用已保存的凭证。
+message DataDashboardPublishRequest {
+  string name = 1 [json_name = "name"];
+  string description = 2 [json_name = "description"];
+  repeated string selected_chart_ids = 3 [json_name = "selected_chart_ids"];
+  string api_key = 4 [json_name = "api_key"];
+  bool reuse_api_key = 5 [json_name = "reuse_api_key"];
+}
+
+// 发布者视角的发布状态；未发布时只返回 published=false。
+// credential_status 取值：valid / invalid / forbidden / unavailable。
+message DataDashboardPublication {
+  bool published = 1 [json_name = "published"];
+  string public_token = 2 [json_name = "public_token"];
+  string name = 3 [json_name = "name"];
+  string description = 4 [json_name = "description"];
+  repeated string selected_chart_ids = 5 [json_name = "selected_chart_ids"];
+  bool api_key_configured = 6 [json_name = "api_key_configured"];
+  string api_key_mask = 7 [json_name = "api_key_mask"];
+  string credential_status = 8 [json_name = "credential_status"];
+  string published_at = 9 [json_name = "published_at"];
+  string updated_at = 10 [json_name = "updated_at"];
+  string url = 11 [json_name = "url"];
+}
+
+// 匿名公开看板只暴露展示所需的图表字段，不包含 SQL 与调度内部状态。
+message PublicDataDashboardChart {
+  string id = 1 [json_name = "ID"];
+  string name = 2 [json_name = "Name"];
+  string chart_type = 3 [json_name = "ChartType"];
+  string chart_config = 4 [json_name = "ChartConfig"];
+  string layout_config = 5 [json_name = "LayoutConfig"];
+  string refresh_interval = 6 [json_name = "RefreshInterval"];
+  string schedule_status = 7 [json_name = "ScheduleStatus"];
+}
+
+message PublicDataDashboard {
+  string name = 1 [json_name = "name"];
+  string description = 2 [json_name = "description"];
+  string published_at = 3 [json_name = "published_at"];
+  repeated PublicDataDashboardChart charts = 4 [json_name = "charts"];
 }
 
 message DataDashboardSource {

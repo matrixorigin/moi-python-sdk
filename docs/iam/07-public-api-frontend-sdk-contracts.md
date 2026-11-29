@@ -36,7 +36,7 @@ owner 必须分别表达操作结果与失败原因，客户端按稳定 code �
 
 ### 1.2 角色继承修改
 
-添加、移除父角色只提交 `parent_role_id`、父子角色各自的 `expected_*_lifecycle_version` 和必填 `request_id`。不再提交 `expected_role_graph_version`。成功响应为父子角色 ID 和 `idempotent_replay`，不再返回变更后的全图版本；图版本仍属于读取接口的快照元数据，不用作继承写入前置条件。
+添加、移除父角色只提交 `parent_role_id`、父子角色各自的 `expected_*_lifecycle_version` 和必填 `request_id`。不再提交 `expected_role_graph_version`。成功响应为父子角色 ID 和 `idempotent_replay`，不再返回变更后的全图版本；图版本属于已读取快照的元数据。有效 Role 没有 `role.manage_inheritance` 时，直接继承列表返回 `edges: []` 和空的 `role_graph_version`。前端关闭继承编辑控件，有 `role.read` 时仍可查看关系图。
 
 重复编号不会重新执行 MO。成功返回历史成功，失败返回原失败，未确认返回 `409 ErrIAMInheritancePending`。MO 明确拒绝一般返回 `422 ErrIAMInheritanceFailed`；MO 明确报告环时保持 `409 ErrIAMInheritanceConflict` 与 `IAM_ERROR_CODE_INHERITANCE_CYCLE`。角色 lifecycle 或请求输入冲突仍返回 409，准入失败保持 403，初始记录无法写入返回 503。
 
@@ -85,7 +85,14 @@ Permission Schema 的 `schema_version` 是当前 Registry 快照指纹；Permiss
 
 ### 3.1 Role 创建
 
-数据库权限树的目录导航复用 `GET /newmoi/workspaces/{workspace_id}/iam/permissions/resources`，固定传入 `resource_type=catalog`、`purpose=database_tree_catalogs`。编辑传入 `action_id=role.update`，创建传入 `action_id=role.create`；两个入口分别由 Core 校验当前 Verified Effective Role 的对应 workspace action，不能通过请求参数替代授权。该 purpose 的其它资源/action 组合，以及 BatchDescribe 请求均返回 `400 ErrIAMResourcePickerInvalid`。目录只返回身份和展示元数据，按 `limit`、`cursor` 分页，不查询后代、不授予 Catalog/Database 查看或使用权限；目录项固定 `selectable=false`、`disabled_reason=CATALOG_NAVIGATION_ONLY`。展开后的数据库列表仍使用原数据库 action 的 IAM picker 和 `parent_id` 过滤，目录 ID 不作为数据库权限提交。
+数据库权限树的目录导航复用 `GET /newmoi/workspaces/{workspace_id}/iam/permissions/resources`，固定传入 `resource_type=catalog`、`purpose=database_tree_catalogs`。编辑传入 `action_id=role.update`，创建传入 `action_id=role.create`；两个入口分别由 Core 校验当前 Verified Effective Role 的对应 workspace action，不能通过请求参数替代授权。该 purpose 的其它资源/action 组合，以及 BatchDescribe 请求均返回 `400 ErrIAMResourcePickerInvalid`。有效 Role 缺少对应的创建或编辑权限时，目录导航返回 `200` 空页。可见目录只返回身份和展示元数据，按 `limit`、`cursor` 分页，不查询后代、不授予 Catalog/Database 查看或使用权限；目录项固定 `selectable=false`、`disabled_reason=CATALOG_NAVIGATION_ONLY`。展开后的数据库列表仍使用原数据库 action 的 IAM picker 和 `parent_id` 过滤，目录 ID 不作为数据库权限提交。
+
+表和数据卷的权限树复用上述目录导航，按目录、数据库、对象三级展示。展开时，`resource_type` 分别为 `table` 或 `volume`，`action_id` 使用正在配置的对象操作。
+
+- 展开目录时，`parent_id` 传目录 ID。表使用 `purpose=table_tree_databases`，数据卷使用 `purpose=volume_tree_databases`。服务端按当前操作过滤可见对象，再对其所属数据库去重、分页。数据库项仅用于导航，返回 `selectable=false` 和 `disabled_reason=DATABASE_NAVIGATION_ONLY`。目录没有可见对象或已被删除时，返回 `200`、空的 `items` 和空的 `next_cursor`，前端在该目录下展示空态。
+- 展开数据库时，`parent_id` 传数据库 ID。应用权限使用 `purpose=application_policy`，表的数据权限使用 `purpose=data_privilege`。每页返回当前操作可见的表或根数据卷。数据卷中的文件夹和文件沿用根数据卷的授权。
+
+跨目录名称搜索使用 list，已选对象回显使用 batchDescribe。表和数据卷均返回所属目录名 `catalog_name` 和数据库名 `database_name`。视图、外表通过 `relation_type` 标识，订阅表通过 `is_subscription=true` 标识。勾选遵循对象的 `selectable` 和 `disabled_reason`，保存时提交所选表或根数据卷的 ID。
 
 创建入口及创建事务中的初始权限校验要求 workspace `role.create`，不叠加其它角色管理权限。该授权覆盖本次新 Role 的初始 Application Policy 和 Data Privilege；恢复执行仍以原冻结 Effective Role 重新校验 `role.create`，该创建事务不能修改其它已有 Role；具有 `role.create` 的 Role 仍可通过独立授权接口配置已有 Role 的权限。已有 Role 的统一编辑要求 `role.update`。
 
@@ -276,6 +283,8 @@ GET 默认返回权限概览和可回显的行列规则，不查询表结构（`
 
 ## 8. Role 与成员审计
 
+Role 成员列表按 `role.read` 过滤，Role 和成员审计列表分别按 `role.audit.read`、`workspace_member.audit.read` 过滤。当前 Role 缺少对应权限时返回空的成员页或事件页。
+
 Role audit 和 workspace member audit 均读取 Core `iam_audit_events`，按时间倒序、cursor 分页，默认 limit 20，最大 100。Role audit 支持 operation、actor、status 过滤并返回结构化 `diff`、各 IAM version、status/error 和 actor display projection；成员 audit 返回结构化 summary，并在每条事件返回同一 `actor_display_name` 展示字段。
 
 actor display name 是本地化展示投影，不是授权或审计主体事实。Backend 对当前页 user actor ID 去重后批量解析；解析失败、历史账号已删除、目录不可用或 actor 不是用户时 `actor_display_name` 为空字符串，不把 canonical ID 回填为展示名，也不隐藏或改变审计事件。Frontend 对空展示名显示本地化的“用户已不存在”，并仅在 Tooltip 中保留 canonical `actor_principal_id`。Frontend 不得把结构化 diff 压缩成无法恢复字段语义的单一 summary，Product SDK 也不得丢弃 cursor、version、request/trace ID。
@@ -339,7 +348,7 @@ Backend IAM 错误保持：
 Product SDK 只从最终响应头读取 request ID，不从响应体回退。`core_error_code`
 仍是可选的稳定 IAM 分类字段，不包含未结构化的上游错误文本。
 
-正常拒绝和可控授权异常为 `403`，CAS/幂等冲突为 `409`，可公开的不存在为 `404`，结构或 schema 错误为 `400/422`，Core/PDP/storage/transport 确实不可用为 `503`。PAT 无效、inactive、缺少必需 audience/scope 或断言结构非法返回 `401 ErrApiKeyInvalid`；PAT 已通过 introspection 但 canonical Product/Core principal 缺失、歧义或投影不完整返回 `403 ErrUserNotSynced`，调用方据此发现同步前置条件，不能把它重试为凭据错误。Frontend 在受影响区域展示 owner 的安全、本地化 `msg`，code 与 request ID 作为辅助诊断，不为正常无权限重复弹出错误；SDK 保留 status、code、message 和 diagnostic IDs，不能只返回机器码或统一改成 500。
+IAM 列表权限不足时返回 `200`，并按可见范围返回数据。工作区准入失败、单对象或操作的正常拒绝和可控授权异常为 `403`，CAS/幂等冲突为 `409`，可公开的不存在为 `404`，结构或 schema 错误为 `400/422`，Core/PDP/storage/transport 确实不可用为 `503`。PAT 无效、inactive、缺少必需 audience/scope 或断言结构非法返回 `401 ErrApiKeyInvalid`；PAT 已通过 introspection 但 canonical Product/Core principal 缺失、歧义或投影不完整返回 `403 ErrUserNotSynced`，调用方据此发现同步前置条件，不能把它重试为凭据错误。Frontend 在受影响区域展示 owner 的安全、本地化 `msg`，code 与 request ID 作为辅助诊断，不为正常无权限重复弹出错误；SDK 保留 status、code、message 和 diagnostic IDs，不能只返回机器码或统一改成 500。
 
 已知 IAM 暂时不可用错误虽然都返回 `503`，Backend 仍逐项映射：
 

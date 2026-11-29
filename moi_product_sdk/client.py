@@ -193,6 +193,7 @@ from ._proto.product.compute_pb2 import (
 )
 from ._proto.product.connector_pb2 import (
     ColumnSchema,
+    ConnectorImportModeCapability,
     Connector,
     ConnectorFile,
     ConnectorFileListResult,
@@ -336,6 +337,10 @@ from ._proto.product.semantic_pb2 import (
     SemanticModelSourceDocument,
     SemanticModelSourceFileInfo,
     SemanticModelSourceGovernanceResult,
+    KnowledgeEmbeddingSetting,
+    KnowledgeEmbeddingSettings,
+    KnowledgeEmbeddingUpdateRequest,
+    KnowledgeEmbeddingUpdateResult,
     SemanticModelSourceJobListResult,
     SemanticModelSourceListResult,
     SemanticModelSourceSelectionPreviewResult,
@@ -983,7 +988,7 @@ class Client:
         """Route-aligned escape hatch; prefer typed compute resource handles for user-facing workflows."""
         return ComputeService(self, workspace_id)
 
-    def dashboard(self, workspace_id: str) -> "DashboardService":
+    def dashboard(self, workspace_id: str = "") -> "DashboardService":
         """Route-aligned escape hatch; prefer typed workflow handles for user-facing workflows."""
         return DashboardService(self, workspace_id)
 
@@ -1126,11 +1131,8 @@ class Client:
             req.add_header(key, value)
         self._apply_workspace_scope(req, "")
         self._clear_public_product_headers(req)
-        try:
-            with urllib.request.build_opener().open(req, timeout=self._config.timeout) as resp:
-                return resp.status, _request_id(resp.headers), resp.read()
-        except urllib.error.HTTPError as err:
-            raise _parse_error(err.code, err.read(), _request_id(err.headers)) from err
+        with _open_product_response(req, self._config.timeout, opener=urllib.request.build_opener()) as resp:
+            return resp.status, _request_id(resp.headers), _read_product_response(resp)
 
     def _public_stream(
         self,
@@ -2512,17 +2514,21 @@ class StructuredSourceSchemaRequest:
         source: StructuredSourceRef,
         mongo_sample_limit: Optional[int] = None,
         kafka_schema: Optional[StructuredKafkaSchemaSpec] = None,
+        database_import: bool = False,
     ) -> None:
         self.connector_id = connector_id
         self.source = source
         self.mongo_sample_limit = mongo_sample_limit
         self.kafka_schema = kafka_schema
+        self.database_import = database_import
 
     def body(self) -> dict[str, Any]:
         data: dict[str, Any] = {
             "connector_id": self.connector_id,
             "source": self.source.body(),
         }
+        if self.database_import:
+            data["database_import"] = True
         if self.mongo_sample_limit is not None:
             data["mongo_sample_limit"] = self.mongo_sample_limit
         if self.kafka_schema is not None:
@@ -2570,6 +2576,7 @@ class StructuredSourceCapabilities:
 
 class StructuredSourceDescriptor:
     def __init__(self, data: dict[str, Any]) -> None:
+        self.requires_schema = data.get("requires_schema")
         capabilities = data.get("capabilities")
         self.connector_id = str(data.get("connector_id") or "")
         self.connector_name = str(data.get("connector_name") or "")
@@ -2643,6 +2650,10 @@ class StructuredSourceSchemaResult:
 
 class StructuredSourceCapabilityResult:
     def __init__(self, data: dict[str, Any]) -> None:
+        self.database_import_modes = [
+            json_format.ParseDict(mode, ConnectorImportModeCapability())
+            for mode in data.get("database_import_modes", [])
+        ]
         self.capability_profile_hash = str(data.get("capability_profile_hash") or "")
         self.doris_cdc_available = bool(data.get("doris_cdc_available"))
         mysql_cdc_available = data.get("mysql_cdc_available")
@@ -3865,11 +3876,17 @@ class ImportTaskUpdateSpec:
         name: str = "",
         file_filter_config: Optional[dict[str, Any]] = None,
         uris: Optional[list[str]] = None,
+        structured_load_config: Optional[dict[str, Any]] = None,
+        expected_config_version: str = "",
+        replace_existing_target: bool = False,
     ) -> None:
         self.name = name
         self.load_mode_config = load_mode_config
         self.file_filter_config = file_filter_config
         self.uris = uris
+        self.structured_load_config = structured_load_config
+        self.expected_config_version = expected_config_version
+        self.replace_existing_target = replace_existing_target
 
     def updates(self) -> dict[str, Any]:
         updates: dict[str, Any] = {}
@@ -3883,6 +3900,11 @@ class ImportTaskUpdateSpec:
             if not self.uris:
                 raise ErrURLRequired
             updates["uris"] = self.uris
+        if self.structured_load_config is not None:
+            updates["structured_load_config"] = self.structured_load_config
+            updates["expected_config_version"] = self.expected_config_version
+            if self.replace_existing_target:
+                updates["replace_existing_target"] = True
         if not updates:
             raise ErrSourceConfigRequired
         return updates
@@ -4643,6 +4665,19 @@ class AccountService:
         """Read the authenticated UC browser account's available credit."""
         return _product_message(self._client._request("GET", "/billing/credits/current", data_nullable=False), CurrentCreditResult(), "current credit data")
 
+    def list_billing_accounts(self) -> Any:
+        """Read the authenticated UC browser account's Billing Center accounts."""
+        return self._client._request("GET", "/billing/accounts/current")
+
+    def list_usage_aggregates(self, account_id: str, **query: Any) -> Any:
+        """Read grouped usage details for one Billing Center account."""
+        if not account_id:
+            raise ErrIDRequired
+        path = "/billing/accounts/" + urllib.parse.quote(account_id, safe="") + "/usage-aggregates"
+        if query:
+            path += "?" + urllib.parse.urlencode(query)
+        return self._client._request("GET", path)
+
     def begin_browser_login(self, return_to: str) -> StreamResponse:
         path = "/auth/login"
         if return_to:
@@ -4803,17 +4838,25 @@ class WorkspaceScopedService:
         require_envelope: bool = False,
         data_nullable: Optional[bool] = None,
     ) -> Any:
+        if not self._workspace_id:
+            raise ErrWorkspaceRequired
         if data_nullable is not None:
             return self._client._request(method, path, self._workspace_id, body, require_envelope, data_nullable=data_nullable)
         return self._client._request(method, path, self._workspace_id, body, require_envelope)
 
     def _stream(self, method: str, path: str, body: Optional[dict[str, Any]] = None) -> StreamResponse:
+        if not self._workspace_id:
+            raise ErrWorkspaceRequired
         return StreamResponse(self._client._stream(method, path, self._workspace_id, body))
 
     def _download(self, method: str, path: str, body: Optional[dict[str, Any]] = None) -> StreamResponse:
+        if not self._workspace_id:
+            raise ErrWorkspaceRequired
         return StreamResponse(self._client._stream(method, path, self._workspace_id, body, accept="*/*"))
 
     def _raw_request(self, method: str, path: str, data: bytes, content_type: str, *, require_envelope: bool = False) -> Any:
+        if not self._workspace_id:
+            raise ErrWorkspaceRequired
         return self._client._raw_request(method, path, self._workspace_id, data, content_type, require_envelope=require_envelope)
 
 class ResourceTagService(WorkspaceScopedService):
@@ -5871,6 +5914,10 @@ from ._proto.product.dashboard_pb2 import (
     DataDashboardChartSummary,
     DataDashboardChart,
     DataDashboardAlert,
+    DataDashboardPublishRequest,
+    DataDashboardPublication,
+    PublicDataDashboardChart,
+    PublicDataDashboard,
 )
 @dataclass
 class DashboardPreviewOptions:
@@ -5885,6 +5932,10 @@ def with_dashboard_preview_chart_id(chart_id: str) -> Callable[[DashboardPreview
 
 class DashboardService(WorkspaceScopedService):
     """Route-aligned escape hatch; prefer typed workflow handles for user-facing workflows."""
+
+    def __init__(self, client: Client, workspace_id: str = "") -> None:
+        self._client = client
+        self._workspace_id = workspace_id
 
     def connect_web_socket(self) -> "DashboardWebSocket":
         """固定工作区身份建连；不自动重连或重放写操作。"""
@@ -5920,6 +5971,27 @@ class DashboardService(WorkspaceScopedService):
 
     def delete(self, dashboard_id: str) -> DataDashboardMutationResult:
         return _product_message(self._request("DELETE", f"/data-dashboards/{_path_id(dashboard_id)}", None), DataDashboardMutationResult(), "dashboard data")
+
+    def get_data_dashboard_publication(self, dashboard_id: str) -> DataDashboardPublication:
+        """Publisher view; an unpublished dashboard returns only published=False."""
+        return _product_message(self._request("GET", f"/data-dashboards/{_path_id(dashboard_id)}/publication", None), DataDashboardPublication(), "dashboard data")
+
+    def publish_data_dashboard(self, dashboard_id: str, request: DataDashboardPublishRequest) -> DataDashboardPublication:
+        """Owner rejections keep code, localized message and details such as denied_charts on Error."""
+        if not isinstance(request, DataDashboardPublishRequest): raise TypeError("request has the wrong dashboard contract type")
+        return _product_message(self._request("POST", f"/data-dashboards/{_path_id(dashboard_id)}/publish", _dashboard_request_body(request)), DataDashboardPublication(), "dashboard data")
+
+    def get_public_data_dashboard(self, public_token: str) -> PublicDataDashboard:
+        """Anonymous public link read; product credentials and workspace/role headers are never sent."""
+        return _product_message(self._public_request("GET", f"/public/data-dashboards/{_path_id(public_token)}"), PublicDataDashboard(), "dashboard data")
+
+    def get_public_data_dashboard_chart_result(self, public_token: str, chart_id: str, *options: Callable[["QueryOptions"], None]) -> DataDashboardChartExecution:
+        """Anonymous published chart result; with_query_param("at", RFC3339Nano) selects a history snapshot."""
+        return _product_message(self._public_request("GET", _with_query(f"/public/data-dashboards/{_path_id(public_token)}/charts/{_path_id(chart_id)}/result", options)), DataDashboardChartExecution(), "dashboard data")
+
+    def _public_request(self, method: str, path: str) -> Any:
+        status, request_id, raw = self._client._public_raw_response(method, path, accept="application/json")
+        return _parse_response(raw, request_id, status=status)
 
     def create_chart(self, dashboard_id: str, request: DataDashboardChartMutationRequest) -> DataDashboardChart:
         if not isinstance(request, DataDashboardChartMutationRequest): raise TypeError("request has the wrong dashboard contract type")
@@ -6174,6 +6246,7 @@ class CatalogService(WorkspaceScopedService):
 
     def tree(self, *, page_size: Optional[int] = None, page_token: Optional[str] = None, search: Optional[str] = None, resource_types: Optional[list[str]] = None, resource_id: Optional[int] = None, include_table_leaves: Optional[bool] = None) -> CatalogTreeResult:
         body = {key: value for key, value in {"page_size": page_size, "page_token": page_token, "search": search, "resource_id": resource_id, "include_table_leaves": include_table_leaves}.items() if value is not None}
+        body["include_relation_type"] = True
         if resource_types:
             body["resource_types"] = resource_types
         return _catalog_tree_result(self._catalog_post("/catalog/tree", body))
@@ -6321,7 +6394,7 @@ class CatalogService(WorkspaceScopedService):
     def database_children(self, database_id: int, *opts: Callable[["CatalogListOptions"], None]) -> DatabaseChildrenResult:
         if not database_id:
             raise ErrIDRequired
-        body: dict[str, Any] = {"id": database_id}
+        body: dict[str, Any] = {"id": database_id, "include_relation_type": True}
         _add_catalog_list_options(body, opts)
         return _database_children_result(self._catalog_post("/catalog/database/children", body))
 
@@ -6451,13 +6524,15 @@ class CatalogService(WorkspaceScopedService):
         return self.create_table(database_id, name, [column.to_dict() for column in columns], *opts)
 
     def table_info(self, table_id: int, *opts: Callable[["TableLookupOptions"], None]) -> CatalogTableInfoResult:
-        return _catalog_table_info_result(self._catalog_post("/catalog/table/info", _table_lookup_body(table_id, opts)))
+        body = _table_lookup_body(table_id, opts)
+        body["include_relation_type"] = True
+        return _catalog_table_info_result(self._catalog_post("/catalog/table/info", body))
 
     def table_info_raw(self, body: dict[str, Any]) -> CatalogTableInfoResult:
         return _catalog_table_info_result(self._catalog_post("/catalog/table/info", body))
 
     def multi_table_info(self, *table_ids: int) -> CatalogMultiTableInfoResult:
-        return _catalog_multi_table_info_result(self._catalog_post("/catalog/table/multi_info", {"ids": list(table_ids)}))
+        return _catalog_multi_table_info_result(self._catalog_post("/catalog/table/multi_info", {"ids": list(table_ids), "include_relation_type": True}))
 
     def multi_table_info_raw(self, body: dict[str, Any]) -> CatalogMultiTableInfoResult:
         return _catalog_multi_table_info_result(self._catalog_post("/catalog/table/multi_info", body))
@@ -7177,6 +7252,19 @@ class KnowledgeService(WorkspaceScopedService):
                 f"/semantic-models/{model_path}/sources/{source_path}/segments/re-embedding",
                 _semantic_model_segment_base_body(base),
             )
+        )
+
+    def get_embedding_settings(self, model_id: str) -> KnowledgeEmbeddingSettings:
+        return _product_message(
+            self._request("GET", f"/semantic-models/{_path_id(model_id)}/embedding-settings"),
+            KnowledgeEmbeddingSettings(), "knowledge embedding settings",
+        )
+
+    def submit_embedding_update(self, model_id: str, request: KnowledgeEmbeddingUpdateRequest) -> KnowledgeEmbeddingUpdateResult:
+        return _product_message(
+            self._request("POST", f"/semantic-models/{_path_id(model_id)}/embedding-updates",
+                          MessageToDict(request, preserving_proto_field_name=True)),
+            KnowledgeEmbeddingUpdateResult(), "knowledge embedding update",
         )
 
     def list_source_jobs(self, model_id: str) -> SemanticModelSourceJobListResult:
@@ -8330,6 +8418,8 @@ class AgentService(WorkspaceScopedService):
 
     def create_plugin_connection(self, req: PluginCreateConnectionRequest) -> PluginConnection:
         body = {"release_namespace": req.release_namespace, "release_id": req.release_id, "requirement": req.requirement, "profile": req.profile, "executor_id": req.executor_id, "name": req.name}
+        if req.setup_operation_id:
+            body["setup_operation_id"] = req.setup_operation_id
         return _product_message(self._resource("POST", "plugin-connections", "", body, (), require_envelope=True), PluginConnection(), "plugin connection")
 
     def list_plugin_connections(self, *opts: Callable[["QueryOptions"], None]) -> PluginConnectionList:
@@ -8350,19 +8440,27 @@ class AgentService(WorkspaceScopedService):
 
     def store_plugin_secret(self, connection_id: str, req: PluginStoreSecretRequest) -> PluginAuthorizationStatus:
         body = {"expected_version": req.expected_version, "fields": dict(req.fields)}
+        if req.setup_operation_id:
+            body["setup_operation_id"] = req.setup_operation_id
         return _product_message(self._resource("POST", "plugin-connections", f"/{_path_id(connection_id)}/secret", body, (), require_envelope=True), PluginAuthorizationStatus(), "plugin authorization")
 
-    def begin_plugin_oauth(self, connection_id: str, expected_version: int) -> PluginOAuthAction:
+    def begin_plugin_oauth(self, connection_id: str, expected_version: int, *, setup_operation_id: str = "") -> PluginOAuthAction:
         """Code grants return a signed-in browser handoff; device grants return the direct user action."""
-        return _product_message(self._resource("POST", "plugin-connections", f"/{_path_id(connection_id)}/oauth", {"expected_version": expected_version, "initiator": "external"}, (), require_envelope=True), PluginOAuthAction(), "plugin authorization action")
+        body = {"expected_version": expected_version, "initiator": "external"}
+        if setup_operation_id:
+            body["setup_operation_id"] = setup_operation_id
+        return _product_message(self._resource("POST", "plugin-connections", f"/{_path_id(connection_id)}/oauth", body, (), require_envelope=True), PluginOAuthAction(), "plugin authorization action")
 
     def poll_plugin_oauth(self, connection_id: str, attempt_id: str, expected_version: int) -> PluginOAuthProgress:
         """One device poll, no retries. Respect poll_after before the next call."""
         value = self._resource("POST", "plugin-connections", f"/{_path_id(connection_id)}/oauth/{_path_id(attempt_id)}/poll", {"expected_version": expected_version}, (), require_envelope=True)
         return _product_message(value, PluginOAuthProgress(), "plugin authorization progress")
 
-    def disconnect_plugin_connection(self, connection_id: str, expected_generation: int) -> PluginMutationResult:
-        return _product_message(self._resource("POST", "plugin-connections", f"/{_path_id(connection_id)}/disconnect", {"expected_generation": expected_generation}, (), require_envelope=True), PluginMutationResult(), "plugin disconnect")
+    def disconnect_plugin_connection(self, connection_id: str, expected_generation: int, *, setup_operation_id: str = "") -> PluginMutationResult:
+        body = {"expected_generation": expected_generation}
+        if setup_operation_id:
+            body["setup_operation_id"] = setup_operation_id
+        return _product_message(self._resource("POST", "plugin-connections", f"/{_path_id(connection_id)}/disconnect", body, (), require_envelope=True), PluginMutationResult(), "plugin disconnect")
     def list_agent_catalog_cards(self, *opts: Callable[["QueryOptions"], None]) -> AgentCatalogCardListResult:
         """Return the authorized Agent and Team cards shown in the MOI catalog."""
         path = f"/workspaces/{_path_id(self._workspace_id)}/agent-cards"
@@ -8613,7 +8711,10 @@ class AgentService(WorkspaceScopedService):
         return self._resource("PATCH", resource, tail_path, body, opts)
 
     def resource_delete(self, resource: str, tail_path: str = "", *opts: Callable[["QueryOptions"], None]) -> Any:
-        """Route-aligned Agent resource proxy escape hatch; prefer AgentHandle A2A helpers for user-facing workflows."""
+        """Route-aligned Agent resource proxy escape hatch; prefer AgentHandle A2A helpers for user-facing workflows.
+
+        Workspace Agent conversations do not publish DELETE; archive them with resource_patch and {"status": "archived"}.
+        """
         return self._resource("DELETE", resource, tail_path, None, opts)
 
     def resource_any(self, method: str, resource: str, tail_path: str, body: Optional[dict[str, Any]] = None, *opts: Callable[["QueryOptions"], None]) -> Any:
@@ -9499,6 +9600,7 @@ class ConnectorService(WorkspaceScopedService):
         collection: str = "",
         mongo_sample_limit: Optional[int] = None,
         kafka_schema: Optional[StructuredKafkaSchemaSpec] = None,
+        database_import: bool = False,
     ) -> StructuredSourceSchemaResult:
         if not connector_id:
             raise ErrConnectorIDRequired
@@ -9516,7 +9618,7 @@ class ConnectorService(WorkspaceScopedService):
             table=table,
             collection=collection,
         )
-        request = StructuredSourceSchemaRequest(connector_id, source, mongo_sample_limit, kafka_schema)
+        request = StructuredSourceSchemaRequest(connector_id, source, mongo_sample_limit, kafka_schema, database_import)
         return _structured_source_schema_result(self._connector_post("/connectors/structured/v1/source/schema", request.body()))
 
     def structured_source_capability(
@@ -9535,12 +9637,14 @@ class ConnectorService(WorkspaceScopedService):
             raise ErrDatabaseRequired
         if not table:
             raise ErrTableRequired
+        is_mongo = source_type.lower() in ("mongodb", "source_type_mongodb")
         source = StructuredSourceRef(
             connector_id=connector_id,
             source_type=source_type,
             database=database,
             schema=schema,
-            table=table,
+            table="" if is_mongo else table,
+            collection=table if is_mongo else "",
         )
         return _structured_source_capability_result(
             self._connector_post(
@@ -10808,6 +10912,7 @@ class TableLookupOptions:
         self.name: Optional[str] = None
         self.database_id: Optional[int] = None
         self.database_name: Optional[str] = None
+        self.include_external_source = False
         self.include_stats: Optional[bool] = None
 
 def with_table_lookup_name(name: str) -> Callable[[TableLookupOptions], None]:
@@ -10833,6 +10938,12 @@ def with_table_lookup_database_name(database_name: str) -> Callable[[TableLookup
 def with_table_lookup_include_stats(include: bool) -> Callable[[TableLookupOptions], None]:
     def apply(options: TableLookupOptions) -> None:
         options.include_stats = include
+
+    return apply
+
+def with_table_lookup_external_source() -> Callable[[TableLookupOptions], None]:
+    def apply(options: TableLookupOptions) -> None:
+        options.include_external_source = True
 
     return apply
 
@@ -13439,6 +13550,8 @@ def _table_lookup_body(table_id: int, opts: tuple[Callable[[TableLookupOptions],
         body["database_name"] = options.database_name
     if options.include_stats is not None:
         body["include_stats"] = options.include_stats
+    if options.include_external_source:
+        body["include_external_source"] = True
     return body
 
 def _table_data_body(table_id: int, opts: tuple[Callable[[TableDataOptions], None], ...]) -> dict[str, Any]:

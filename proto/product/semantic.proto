@@ -367,3 +367,24 @@ message KnowledgeCiteRequest {
 // output and artifact data retain the domain's existing extensible evidence
 // documents; clients must preserve source identities and Unicode content.
 message KnowledgeRuntimeResult { string call_id=1; google.protobuf.Struct output=2; repeated google.protobuf.Struct artifacts=3; google.protobuf.Struct metadata=4; bool failed=5; }
+
+message KnowledgeEmbeddingSetting {
+  string model = 1;
+  int32 dimension = 2;
+  string backend_id = 3 [json_name = "backend_id"];
+}
+
+message KnowledgeEmbeddingSettings {
+  KnowledgeEmbeddingSetting text = 1;
+  KnowledgeEmbeddingSetting image = 2;
+}
+
+message KnowledgeEmbeddingUpdateRequest {
+  KnowledgeEmbeddingSetting text = 1;
+  KnowledgeEmbeddingSetting image = 2;
+  string request_id = 3 [json_name = "request_id"];
+}
+
+message KnowledgeEmbeddingUpdateResult {
+  string execution_id = 1 [json_name = "execution_id"];
+}

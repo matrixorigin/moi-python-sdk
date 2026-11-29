@@ -279,6 +279,8 @@ def _agent_route_mappings() -> list[dict[str, str]]:
         {"language": "python", "sdk_method": "Client.sandboxes(workspace_id).admin_list", "method": "GET", "path": "/newmoi/admin/agent-sandboxes", "kind": "read"},
         {"language": "python", "sdk_method": "Client.sandboxes(workspace_id).admin_delete", "method": "DELETE", "path": "/newmoi/admin/agent-sandboxes/:id", "kind": "write"},
         {"language": "python", "sdk_method": "Client.sandboxes(workspace_id).admin_update_network", "method": "PATCH", "path": "/newmoi/admin/agent-sandboxes/:id/network", "kind": "write"},
+        {"language": "python", "sdk_method": "Client.sandboxes(workspace_id).admin_stop", "method": "POST", "path": "/newmoi/admin/agent-sandboxes/:id/stop", "kind": "write"},
+        {"language": "python", "sdk_method": "Client.sandboxes(workspace_id).admin_start", "method": "POST", "path": "/newmoi/admin/agent-sandboxes/:id/start", "kind": "write"},
         {"language": "python", "sdk_method": "Client.sandboxes(workspace_id).terminal_token", "method": "GET", "path": "/newmoi/agent-sandboxes/:id/terminal", "kind": "read"},
         {"language": "python", "sdk_method": "Client.agents(workspace_id).list", "method": "GET", "path": "/newmoi/agents", "kind": "read"},
         {"language": "python", "sdk_method": "Client.agents(workspace_id).executor_health", "method": "GET", "path": "/newmoi/agent-executors/health", "kind": "read"},
@@ -405,6 +407,8 @@ def _agent_route_mappings() -> list[dict[str, str]]:
 def _account_member_route_mappings() -> list[dict[str, str]]:
     return [
         {"language": "python", "sdk_method": "Client.account().current_credit", "method": "GET", "path": "/newmoi/billing/credits/current", "kind": "read"},
+        {"language": "python", "sdk_method": "Client.account().list_billing_accounts", "method": "GET", "path": "/newmoi/billing/accounts/current", "kind": "read"},
+        {"language": "python", "sdk_method": "Client.account().list_usage_aggregates", "method": "GET", "path": "/newmoi/billing/accounts/:account_id/usage-aggregates", "kind": "read"},
         {"language": "python", "sdk_method": "Client.account().db_connection", "method": "GET", "path": "/newmoi/user/me/db-connection", "kind": "read"},
 
         {"language": "python", "sdk_method": "Client.workspace_members(workspace_id).current_principal", "method": "POST", "path": "/newmoi/user/info", "kind": "read"},
@@ -653,6 +657,8 @@ def route_mappings() -> list[dict[str, str]]:
         {"language": "python", "sdk_method": "Client.knowledge(workspace_id).update_segment_enabled", "method": "PATCH", "path": "/newmoi/semantic-models/:model_id/sources/:source_row_id/segments/:segment_id/enabled", "kind": "write"},
         {"language": "python", "sdk_method": "Client.knowledge(workspace_id).delete_segment", "method": "DELETE", "path": "/newmoi/semantic-models/:model_id/sources/:source_row_id/segments/:segment_id", "kind": "write"},
         {"language": "python", "sdk_method": "Client.knowledge(workspace_id).reembed_segments", "method": "POST", "path": "/newmoi/semantic-models/:model_id/sources/:source_row_id/segments/re-embedding", "kind": "write"},
+        {"language": "python", "sdk_method": "Client.knowledge(workspace_id).get_embedding_settings", "method": "GET", "path": "/newmoi/semantic-models/:model_id/embedding-settings", "kind": "read"},
+        {"language": "python", "sdk_method": "Client.knowledge(workspace_id).submit_embedding_update", "method": "POST", "path": "/newmoi/semantic-models/:model_id/embedding-updates", "kind": "write"},
         {"language": "python", "sdk_method": "Client.knowledge(workspace_id).list_source_jobs", "method": "GET", "path": "/newmoi/semantic-models/:model_id/source-jobs", "kind": "read"},
         {"language": "python", "sdk_method": "Client.knowledge(workspace_id).reconcile_source_jobs", "method": "POST", "path": "/newmoi/semantic-models/:model_id/source-jobs/reconcile", "kind": "write"},
         {"language": "python", "sdk_method": "Client.knowledge(workspace_id).search_drawings", "method": "POST", "path": "/newmoi/drawings/search", "kind": "read"},
@@ -865,6 +871,10 @@ def _integration_route_mappings() -> list[dict[str, str]]:
         {"language": "python", "sdk_method": "Client.dashboard(workspace_id).get", "method": "GET", "path": "/newmoi/data-dashboards/:dashboard_id", "kind": "read"},
         {"language": "python", "sdk_method": "Client.dashboard(workspace_id).update", "method": "PATCH", "path": "/newmoi/data-dashboards/:dashboard_id", "kind": "write"},
         {"language": "python", "sdk_method": "Client.dashboard(workspace_id).delete", "method": "DELETE", "path": "/newmoi/data-dashboards/:dashboard_id", "kind": "write"},
+        {"language": "python", "sdk_method": "Client.dashboard(workspace_id).get_data_dashboard_publication", "method": "GET", "path": "/newmoi/data-dashboards/:dashboard_id/publication", "kind": "read"},
+        {"language": "python", "sdk_method": "Client.dashboard(workspace_id).publish_data_dashboard", "method": "POST", "path": "/newmoi/data-dashboards/:dashboard_id/publish", "kind": "write"},
+        {"language": "python", "sdk_method": "Client.dashboard(workspace_id).get_public_data_dashboard", "method": "GET", "path": "/newmoi/public/data-dashboards/:token", "kind": "read"},
+        {"language": "python", "sdk_method": "Client.dashboard(workspace_id).get_public_data_dashboard_chart_result", "method": "GET", "path": "/newmoi/public/data-dashboards/:token/charts/:chart_id/result", "kind": "read"},
         {"language": "python", "sdk_method": "Client.dashboard(workspace_id).create_chart", "method": "POST", "path": "/newmoi/data-dashboards/:dashboard_id/charts", "kind": "write"},
         {"language": "python", "sdk_method": "Client.dashboard(workspace_id).update_chart", "method": "PATCH", "path": "/newmoi/data-dashboards/:dashboard_id/charts/:chart_id", "kind": "write"},
         {"language": "python", "sdk_method": "Client.dashboard(workspace_id).delete_chart", "method": "DELETE", "path": "/newmoi/data-dashboards/:dashboard_id/charts/:chart_id", "kind": "write"},

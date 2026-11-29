@@ -235,6 +235,13 @@ message AgentSandbox {
   string updated_at = 14 [json_name = "updated_at"];
   optional bool update_available = 15 [json_name = "update_available"];
   SandboxAdminWorkspace workspace = 16;
+  // lifecycle_available mirrors the server-side Sandbox.LifecycleAvailable flag:
+  // it tells the client whether the managed-runner lifecycle RPCs (Stop/Start,
+  // PrepareStart, etc.) are usable on this sandbox. Present in the lifecycle
+  // responses (Stop/Start/SetRunningAdmin) and list/get responses that opt in
+  // via include_lifecycle_capabilities=true. Optional for wire compatibility
+  // with older servers that do not emit it.
+  optional bool lifecycle_available = 17 [json_name = "lifecycle_available"];
 }
 
 message SandboxAdminWorkspace {

@@ -2040,7 +2040,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
             ("POST", "/newmoi/catalog/list", "ws-created", {}),
             ("POST", "/newmoi/catalog/database/list", "ws-created", {"id": 10}),
             ("POST", "/newmoi/catalog/database/create", "ws-created", {"catalog_id": 10, "name": "raw"}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/file/upload", "ws-created", {"filename": "orders.csv", "data": "id,name\n1,alice\n"}),
             ("POST", "/newmoi/catalog/file/create", "ws-created", {"volume_id": 30, "file_ids": ["file-1"]}),
             ("POST", "/newmoi/catalog/file/upload", "ws-created", {"filename": local_name, "data": "id,name\n2,bob\n"}),
@@ -2061,33 +2061,33 @@ class WorkspaceFacadeTest(unittest.TestCase):
             ("POST", "/newmoi/catalog/file/preview_stream", "ws-created", {"volume_id": "30", "file_id": "file-1"}),
             ("POST", "/newmoi/catalog/list", "ws-created", {}),
             ("POST", "/newmoi/catalog/database/list", "ws-created", {"id": 10}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/file/upload", "ws-created", {"filename": "named.csv", "data": "id,name\n3,carol\n"}),
             ("POST", "/newmoi/catalog/file/create", "ws-created", {"volume_id": 30, "file_ids": ["file-1"]}),
             ("POST", "/newmoi/catalog/list", "ws-created", {}),
             ("POST", "/newmoi/catalog/database/list", "ws-created", {"id": 10}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/file/upload", "ws-created", {"filename": local_name, "data": "id,name\n2,bob\n"}),
             ("POST", "/newmoi/catalog/file/create", "ws-created", {"volume_id": 30, "file_ids": ["file-1"]}),
             ("POST", "/newmoi/catalog/list", "ws-created", {}),
             ("POST", "/newmoi/catalog/database/list", "ws-created", {"id": 10}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/file/upload", "ws-created", {"filename": "preview.csv", "data": "id,name\n4,dana\n"}),
             ("POST", "/newmoi/catalog/file/create", "ws-created", {"volume_id": 30, "file_ids": ["file-1"]}),
             ("POST", "/newmoi/catalog/file/preview_stream", "ws-created", {"volume_id": "30", "file_id": "file-1"}),
             ("POST", "/newmoi/catalog/list", "ws-created", {}),
             ("POST", "/newmoi/catalog/database/list", "ws-created", {"id": 10}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/file/upload", "ws-created", {"filename": local_name, "data": "id,name\n2,bob\n"}),
             ("POST", "/newmoi/catalog/file/create", "ws-created", {"volume_id": 30, "file_ids": ["file-1"]}),
             ("POST", "/newmoi/catalog/file/preview_stream", "ws-created", {"volume_id": "30", "file_id": "file-1"}),
             ("POST", "/newmoi/catalog/list", "ws-created", {}),
             ("POST", "/newmoi/catalog/database/list", "ws-created", {"id": 10}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/volume/full_path", "ws-created", {"id": 30}),
             ("POST", "/newmoi/catalog/list", "ws-created", {}),
             ("POST", "/newmoi/catalog/database/list", "ws-created", {"id": 10}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/volume/full_path", "ws-created", {"id": 30}),
             ("POST", "/newmoi/catalog/update", "ws-created", {"id": 10, "name": "orders-renamed", "description": "renamed catalog"}),
             ("POST", "/newmoi/catalog/database/update", "ws-created", {"id": 20, "description": "renamed database"}),
@@ -2104,7 +2104,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
         direct_volume = database.prepare_volume("landing")
         self.assertEqual(direct_volume.id, 30)
         self.assertEqual(direct_volume.name, "landing")
-        self.assertEqual(_Handler.requests[-1], ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}))
+        self.assertEqual(_Handler.requests[-1], ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}))
 
     def test_workspace_member_handle_scopes_requests(self):
         client = sdk.Client(f"http://127.0.0.1:{self.server.server_port}/newmoi", sdk.with_api_key("user-key"))
@@ -2333,9 +2333,9 @@ class WorkspaceFacadeTest(unittest.TestCase):
         expected = [
             ("POST", "/newmoi/catalog/list", "ws-created", {}),
             ("POST", "/newmoi/catalog/database/list", "ws-created", {"id": 10}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/volume/full_path", "ws-created", {"id": 30}),
             ("POST", "/newmoi/catalog/table/full_path", "ws-created", {"id": 31}),
         ]
@@ -2350,7 +2350,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
         self.assertEqual(tree.tree[0].display_name, "Orders")
         self.assertEqual(tree.tree[0].node_list[0].id.string_value, "20")
         self.assertEqual(tree.tree[0].node_list[0].display_description, "User database leaf")
-        self.assertEqual(_Handler.requests[-1], ("POST", "/newmoi/catalog/tree", "ws-created", {}))
+        self.assertEqual(_Handler.requests[-1], ("POST", "/newmoi/catalog/tree", "ws-created", {"include_relation_type": True}))
 
     def test_catalog_system_tree_uses_name_key_nodes(self):
         client = sdk.Client(f"http://127.0.0.1:{self.server.server_port}/newmoi", sdk.with_api_key("user-key"))
@@ -2401,7 +2401,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
                     "POST",
                     "/newmoi/catalog/table/info",
                     "ws-created",
-                    {"name": "tables", "database_name": "system"},
+                    {"name": "tables", "database_name": "system", "include_relation_type": True},
                 ),
                 (
                     "POST",
@@ -2477,7 +2477,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
             ),
             ("POST", "/newmoi/catalog/table/exist", "ws-created", {"database_id": 20, "name": "orders"}),
             ("POST", "/newmoi/catalog/table/overview", "ws-created", {"id": 20}),
-            ("POST", "/newmoi/catalog/table/info", "ws-created", {"id": 31}),
+            ("POST", "/newmoi/catalog/table/info", "ws-created", {"id": 31, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/table/data", "ws-created", {"id": 31, "page": 2, "page_size": 50}),
             ("POST", "/newmoi/catalog/table/preview", "ws-created", {"id": 31, "preview_lines": 25}),
             ("POST", "/newmoi/catalog/table/full_path", "ws-created", {"id": 31}),

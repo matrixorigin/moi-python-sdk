@@ -21,6 +21,14 @@ class AccountHTTPContractTest(unittest.TestCase):
             with self.subTest(scenario=scenario["name"]):
                 self._run_scenario(scenario)
 
+    def test_browser_session_rejects_undeclared_role_metadata(self):
+        cases = json.loads(Path("../go-sdk/testdata/account_http_contract.json").read_text())
+        scenario = next(case for case in cases if case["operation"] == "browser-session")
+        scenario["response"]["data"].update(uc_role="super_admin", workspace_admin=True)
+        with self.assertRaises(sdk.Error) as caught:
+            self._run_scenario(scenario)
+        self.assertEqual(caught.exception.code, "ErrResponseInvalid")
+
     def _run_scenario(self, scenario):
         observed = {}
 
@@ -68,6 +76,10 @@ class AccountHTTPContractTest(unittest.TestCase):
 
         if operation == "current-credit":
             result = service.current_credit()
+        elif operation == "list-billing-accounts":
+            result = service.list_billing_accounts()
+        elif operation == "list-usage-aggregates":
+            result = service.list_usage_aggregates(input_value["account_id"], dimension=input_value["dimension"])
         elif operation == "db-connection":
             result = service.db_connection(input_value["workspace_id"])
         elif operation == "begin-browser-login":

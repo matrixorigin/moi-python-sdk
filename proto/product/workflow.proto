@@ -289,6 +289,18 @@ message WorkflowExecutionListEnvelope {
   repeated WorkflowExecutionListItem executions = 2;
 }
 
+// Last committed batch reported by the built-in knowledge embedding update job.
+message EmbeddingUpdateProgress {
+  string phase = 1;
+  EmbeddingSegmentProgress text = 2;
+  EmbeddingSegmentProgress image = 3;
+}
+
+message EmbeddingSegmentProgress {
+  int64 done = 1;
+  int64 total = 2;
+}
+
 message WorkflowExecutionListItem {
   string execution_id = 1 [json_name = "execution_id"];
   string workflow_id = 2 [json_name = "workflow_id"];
@@ -310,6 +322,7 @@ message WorkflowExecutionListItem {
   google.protobuf.Timestamp updated_at = 18 [json_name = "updated_at"];
   string pause_scope = 19 [json_name = "pause_scope"];
   string dispatch_job_id = 20 [json_name = "dispatch_job_id"];
+  EmbeddingUpdateProgress embedding_update_progress = 21 [json_name = "embedding_update_progress"];
 }
 
 message WorkflowExecutionEnvelope {
@@ -337,6 +350,7 @@ message WorkflowExecutionDetail {
   // pause_scope is returned by product pause/status for live executions.
   string pause_scope = 18 [json_name = "pause_scope"];
   string dispatch_job_id = 19 [json_name = "dispatch_job_id"];
+  EmbeddingUpdateProgress embedding_update_progress = 20 [json_name = "embedding_update_progress"];
 }
 
 message WorkflowExecutionResultEnvelope {

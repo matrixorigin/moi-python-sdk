@@ -153,6 +153,8 @@ message PluginAuthorizationStatus {
   string account_display_name = 11;
   // Current managed login; resume through PollPluginOAuth, never start a second login.
   string attempt_id = 12;
+  // Effective provider scopes; never an access token or a MOI permission grant.
+  repeated string granted_scopes = 13;
 }
 message PluginOAuthAction {
   string attempt_id = 1;
@@ -190,6 +192,7 @@ message PluginCreateConnectionRequest {
   string profile = 4;
   string executor_id = 5;
   string name = 6;
+  string setup_operation_id = 7;
 }
 message PluginUpdateConnectionRequest {
   int32 expected_version = 1;
@@ -198,4 +201,5 @@ message PluginUpdateConnectionRequest {
 message PluginStoreSecretRequest {
   int32 expected_version = 1;
   map<string, string> fields = 2;
+  string setup_operation_id = 3;
 }
