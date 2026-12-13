@@ -7,7 +7,7 @@ from moi_product_sdk.client import _parse_error
 
 class SandboxNetworkErrorContractTest(unittest.TestCase):
     def test_errors_match_shared_contract(self):
-        cases = json.loads((Path(__file__).resolve().parents[2] / "go-sdk/testdata/sandbox_network_error_contract.json").read_text())
+        cases = json.loads((Path(__file__).resolve().parents[1] / "testdata/sandbox_network_error_contract.json").read_text())
         for case in cases:
             with self.subTest(case=case["name"]):
                 if case.get("detail_bytes"):

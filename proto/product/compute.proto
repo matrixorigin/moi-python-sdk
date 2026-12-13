@@ -11,6 +11,8 @@ message WorkerImageSelection {
   string image_id = 2 [json_name = "image_id"];
   string platform = 3;
   string worker_type = 4 [json_name = "worker_type"];
+  optional bool pin_tag = 5 [json_name = "pin_tag"];
+  string image_digest = 6 [json_name = "image_digest"];
 }
 
 message ComputeResource {
@@ -198,6 +200,11 @@ message BoundWorkflowInfo {
   string id = 1;
   string name = 2;
   repeated string node_names = 3 [json_name = "node_names"];
+}
+
+message ComputeDeleteAcknowledgement {
+  string resource_id = 1 [json_name = "resource_id"];
+  string status = 2;
 }
 
 message ComputeDeletePreflightResult {

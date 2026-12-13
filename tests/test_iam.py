@@ -158,10 +158,24 @@ class IAMServiceTest(unittest.TestCase):
                 self.assertEqual((update.action_id, update.resource_type, update.allowed, update.all_resources, list(update.resource_ids)), ("model_backend.update", "model_backend", True, False, ["llm:7"]))
                 self.assertEqual((delete.allowed, delete.reason_code), (False, "PERMISSION_DENIED"))
 
+    def test_current_principal_capability_decisions(self):
+        def respond(handler):
+            self.assertEqual(parse_qs(urlsplit(handler.path).query), {"capability_id": ["navigation.export_tasks"], "view": ["decisions"]})
+            payload = json.dumps({"code": "OK", "data": {"effective_role_id": "7", "items": [{"capability_id": "navigation.export_tasks", "allowed": False, "reason_code": "PERMISSION_DENIED"}]}}).encode()
+            handler.send_response(200)
+            handler.send_header("Content-Length", str(len(payload)))
+            handler.end_headers()
+            handler.wfile.write(payload)
+        with patch.object(_IAMHandler, "do_GET", respond):
+            result = self.iam.current_principal_capability_decisions("navigation.export_tasks")
+        self.assertEqual(result.effective_role_id, "7")
+        (item,) = result.items
+        self.assertEqual((item.capability_id, item.allowed, item.reason_code), ("navigation.export_tasks", False, "PERMISSION_DENIED"))
+
     def test_current_principal_capabilities_preserves_server_error(self):
         def respond(handler):
             self.assertEqual(parse_qs(urlsplit(handler.path).query), {"capability_id": ["unknown"]})
-            payload = json.dumps({"code": "IAM_ERROR_CODE_PERMISSION_DENIED", "msg": "Permission denied", "data": None}).encode()
+            payload = json.dumps({"code": "ErrPermissionDenied", "msg": "Permission denied", "data": None}).encode()
             handler.send_response(403)
             handler.send_header("Content-Type", "application/json")
             handler.send_header("X-Request-ID", "public-request")
@@ -173,7 +187,7 @@ class IAMServiceTest(unittest.TestCase):
             with self.assertRaises(sdk.Error) as raised:
                 self.iam.current_principal_capabilities("unknown")
         error = raised.exception
-        self.assertEqual((error.status, error.code, error.message, error.request_id), (403, "IAM_ERROR_CODE_PERMISSION_DENIED", "Permission denied", "public-request"))
+        self.assertEqual((error.status, error.code, error.message, error.request_id), (403, "ErrPermissionDenied", "Permission denied", "public-request"))
 
     def test_current_principal_capabilities_unsupported_ids(self):
         for ids, expected_ids in (

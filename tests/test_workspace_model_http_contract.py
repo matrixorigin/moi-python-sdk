@@ -1,6 +1,7 @@
 import json
 import threading
 import unittest
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -15,7 +16,7 @@ class WorkspaceModelHTTPContractTest(unittest.TestCase):
         self.enterContext(loopback_proxy_environment())
 
     def test_shared_http_contracts(self):
-        cases = json.loads(Path("../go-sdk/testdata/workspace_model_http_contract.json").read_text())
+        cases = json.loads((Path(__file__).resolve().parents[1] / "testdata/workspace_model_http_contract.json").read_text())
         for scenario in cases:
             with self.subTest(scenario=scenario["name"]):
                 self._run_scenario(scenario)
@@ -144,6 +145,19 @@ class WorkspaceModelHTTPContractTest(unittest.TestCase):
         self.assertEqual(result, expected)
         if operation == "set-endpoint-status":
             self.assertTrue(result.updated)
+
+    def test_admit_device_chatgpt_source_uses_workspace_route(self):
+        service = sdk.Client("http://localhost/newmoi", sdk.with_api_key("key")).models("workspace-1")
+        with patch.object(
+            service,
+            "_request",
+            return_value={"workspace_id": "workspace-1", "source": "chatgpt_device", "policy_revision": "revision-1"},
+        ) as transport:
+            result = service.admit_device_chatgpt_source()
+            transport.assert_called_once_with("GET", "/workspaces/workspace-1/model-sources/chatgpt-device/admission")
+            self.assertEqual(result.workspace_id, "workspace-1")
+            self.assertEqual(result.source, "chatgpt_device")
+            self.assertEqual(result.policy_revision, "revision-1")
 
 
 if __name__ == "__main__":

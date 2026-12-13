@@ -36,7 +36,7 @@ from ._proto.product.runtime_gateway_pb2 import (RuntimeEdgeTokenRequest, Runtim
 from ._proto.product.account_pb2 import ServiceAccountWorkspaceList, ServiceAccountRoleList
 from ._proto.product.iam_pb2 import IAMRoleMembersResult
 from ._proto.product.workflow_pb2 import WorkflowVersion, WorkflowVersionList, WorkflowVersionCreateRequest, WorkflowWorkerTaskCreateRequest, WorkflowWorkerTask
-from ._proto.product.model_pb2 import (WorkspaceEndpointMutationResult,WorkspaceLLMBackend, WorkspaceLLMBackendCreateRequest, WorkspaceLLMBackendUpdateRequest, WorkspaceLLMBackendList, WorkspaceLLMEndpoint, WorkspaceLLMRouterConfig, WorkspaceLLMRouterConfigResult, WorkspaceLLMRouterUpdateRequest, WorkspaceChatCompletionProxy, WorkspaceChatCompletionRequest)
+from ._proto.product.model_pb2 import (DeviceSourceAdmission, WorkspaceEndpointMutationResult,WorkspaceLLMBackend, WorkspaceLLMBackendCreateRequest, WorkspaceLLMBackendUpdateRequest, WorkspaceLLMBackendList, WorkspaceLLMEndpoint, WorkspaceLLMRouterConfig, WorkspaceLLMRouterConfigResult, WorkspaceLLMRouterUpdateRequest, WorkspaceChatCompletionProxy, WorkspaceChatCompletionRequest)
 from ._proto.product.conversation_pb2 import (ConversationTag, ConversationSession, ConversationSessionList, ConversationUISessionRequest, ConversationWorkspaceSessionRequest, ConversationUISessionListRequest, ConversationMutation, ConversationUIMessageListRequest, ConversationUIMessage, ConversationWorkspaceMessage, ConversationWorkspaceMessageRequest, ConversationWorkspaceMessageList, ConversationLatestMessageID, ConversationTagRequest, ConversationTagList)
 from ._proto.product.data_share_pb2 import (DataShareRecoveryApproval, DataShareDDLRecoveryRequest, DataShareDDLRecoveryResult, DataShareSagaTerminationRequest, DataShareSagaTerminationResult)
 from ._proto.product.workflow_pb2 import (WorkflowAuthoringScope, WorkflowCandidateSubmitRequest, WorkflowScratchScope, WorkflowScratchLease, WorkflowScratchObservation, WorkflowScratchResetResult, WorkflowCandidateTestRequest, WorkflowCandidateTestWorkItem, WorkflowCandidateTestReport)
@@ -180,6 +180,7 @@ from ._proto.product.compute_pb2 import (
     AdminComputeResource,
     AdminComputeResourceListResult,
     BoundWorkflowInfo,
+    ComputeDeleteAcknowledgement,
     ComputeDeletePreflightResult,
     ComputeResource,
     ComputeResourcePyDeps,
@@ -193,6 +194,9 @@ from ._proto.product.compute_pb2 import (
 )
 from ._proto.product.connector_pb2 import (
     ColumnSchema,
+    ConnectorImportModeCapability,
+    ConnectorJDBCInspectRequest,
+    ConnectorJDBCInspection,
     Connector,
     ConnectorFile,
     ConnectorFileListResult,
@@ -336,6 +340,10 @@ from ._proto.product.semantic_pb2 import (
     SemanticModelSourceDocument,
     SemanticModelSourceFileInfo,
     SemanticModelSourceGovernanceResult,
+    KnowledgeEmbeddingSetting,
+    KnowledgeEmbeddingSettings,
+    KnowledgeEmbeddingUpdateRequest,
+    KnowledgeEmbeddingUpdateResult,
     SemanticModelSourceJobListResult,
     SemanticModelSourceListResult,
     SemanticModelSourceSelectionPreviewResult,
@@ -454,6 +462,7 @@ from ._proto.product.workspace_pb2 import (
     WorkspaceCreationsResult,
     WorkspaceIAMPrincipalContext as IAMCurrentPrincipalRolesResult,
     WorkspaceIAMCapabilities as IAMCurrentPrincipalCapabilitiesResult,
+    WorkspaceIAMCapabilityDecisions as IAMCurrentPrincipalCapabilityDecisionsResult,
     CurrentWorkspacePrincipalResult,
     Workspace,
     WorkspaceClaimResult,
@@ -463,6 +472,13 @@ from ._proto.product.workspace_pb2 import (
     WorkspaceMemberInviteResult,
     WorkspaceInvitationAcceptResult,
     WorkspaceMemberListResult,
+    WorkspaceMemberResolveResult,
+)
+from .client_error_codes import (
+    ERR_REQUEST_CANCELLED,
+    ERR_RESPONSE_INVALID,
+    ERR_TIMEOUT,
+    ERR_TRANSPORT_UNAVAILABLE,
 )
 from .errors import (
     Error,
@@ -484,7 +500,6 @@ from .errors import (
     ErrEmailRequired,
     ErrEndpointRequired,
     ErrEntriesRequired,
-    ErrKnowledgeBaseIDRequired,
     ErrExpressionIDRequired,
     ErrFileIDRequired,
     ErrFileIDsRequired,
@@ -497,6 +512,7 @@ from .errors import (
     ErrInvitationContactRequired,
     ErrInvitationGitHubLoginInvalid,
     ErrInvitationMobileNumberInvalid,
+    ErrInvitationAccountInvalid,
     ErrDefaultRoleNotAssigned,
     ErrDefaultRoleRequired,
     ErrJSONRPCInvalid,
@@ -780,7 +796,7 @@ class Client:
             query["iss"] = issuer
         path = "/api/v1/plugins/oauth/callback/" + registration
         endpoint = (urllib.parse.urlunsplit((configured_endpoint.scheme, configured_endpoint.netloc, configured_endpoint.path + path, "", ""))
-                    if product_route else self._native_url(path)) + "?" + urllib.parse.urlencode(query)
+                    if product_route else self._native_url(path)) + "?" + urllib.parse.urlencode(query, quote_via=urllib.parse.quote)
         req = urllib.request.Request(endpoint, method="GET", headers={"Accept": "*/*"})
         # Keep browser cookies and TLS settings, excluding auth handlers and
         # default headers. Copy handlers so the installed opener is unchanged.
@@ -983,7 +999,7 @@ class Client:
         """Route-aligned escape hatch; prefer typed compute resource handles for user-facing workflows."""
         return ComputeService(self, workspace_id)
 
-    def dashboard(self, workspace_id: str) -> "DashboardService":
+    def dashboard(self, workspace_id: str = "") -> "DashboardService":
         """Route-aligned escape hatch; prefer typed workflow handles for user-facing workflows."""
         return DashboardService(self, workspace_id)
 
@@ -1014,7 +1030,7 @@ class Client:
     ) -> Any:
         return self._request_endpoint(method, self._product_url(path), workspace_id, body, require_envelope, data_nullable)
 
-    def _request_endpoint(self, method: str, endpoint_url: str, workspace_id: str = "", body: Optional[dict[str, Any]] = None, require_envelope: bool = False, data_nullable: Optional[bool] = None) -> Any:
+    def _request_endpoint(self, method: str, endpoint_url: str, workspace_id: str = "", body: Optional[dict[str, Any]] = None, require_envelope: bool = False, data_nullable: Optional[bool] = None, *, operation_headers: Optional[dict[str, str]] = None) -> Any:
         data = json.dumps(body).encode("utf-8") if body is not None else None
         req = urllib.request.Request(endpoint_url, data=data, method=method)
         req.add_header("Accept", "application/json")
@@ -1030,6 +1046,9 @@ class Client:
             req.add_header("X-Workspace-ID", workspace_id)
         for key, value in self._config.custom_headers.items():
             req.add_header(key, value)
+        if operation_headers is not None:
+            for key, value in operation_headers.items():
+                req.add_header(key, value)
         self._apply_workspace_scope(req, workspace_id)
         with _open_product_response(req, self._config.timeout) as resp:
             return _parse_response(_read_product_response(resp), _request_id(resp.headers), require_envelope=require_envelope, data_nullable=data_nullable, status=resp.status)
@@ -1126,11 +1145,8 @@ class Client:
             req.add_header(key, value)
         self._apply_workspace_scope(req, "")
         self._clear_public_product_headers(req)
-        try:
-            with urllib.request.build_opener().open(req, timeout=self._config.timeout) as resp:
-                return resp.status, _request_id(resp.headers), resp.read()
-        except urllib.error.HTTPError as err:
-            raise _parse_error(err.code, err.read(), _request_id(err.headers)) from err
+        with _open_product_response(req, self._config.timeout, opener=urllib.request.build_opener()) as resp:
+            return resp.status, _request_id(resp.headers), _read_product_response(resp)
 
     def _public_stream(
         self,
@@ -1376,7 +1392,7 @@ class WorkspaceHandle:
     ) -> WorkspaceMemberInviteResult:
         """Invite by email, mobile, or GitHub login. Email/mobile stay pending until accept.
         A GitHub directory hit seats immediately and returns the canonical user id;
-        a miss returns USER_NOT_FOUND without creating an invitation.
+        a miss returns ErrUserNotFound without creating an invitation.
         """
         return self.members().invite(name, default_role_id, *opts)
 
@@ -1603,7 +1619,7 @@ class WorkspaceHandle:
             raise ErrModelsRequired
         result = self.models().setup_llm_backend(name, address, models, *opts)
         if not result.backend.id:
-            raise Error("ErrResponseInvalid", "provider setup backend data missing backend id")
+            raise Error(ERR_RESPONSE_INVALID, "provider setup backend data missing backend id")
         return ProviderBackendHandle(self.llm_provider(), str(result.backend.id)), result
 
     def compute_resource(self, resource_id: str) -> "ComputeResourceHandle":
@@ -2512,17 +2528,21 @@ class StructuredSourceSchemaRequest:
         source: StructuredSourceRef,
         mongo_sample_limit: Optional[int] = None,
         kafka_schema: Optional[StructuredKafkaSchemaSpec] = None,
+        database_import: bool = False,
     ) -> None:
         self.connector_id = connector_id
         self.source = source
         self.mongo_sample_limit = mongo_sample_limit
         self.kafka_schema = kafka_schema
+        self.database_import = database_import
 
     def body(self) -> dict[str, Any]:
         data: dict[str, Any] = {
             "connector_id": self.connector_id,
             "source": self.source.body(),
         }
+        if self.database_import:
+            data["database_import"] = True
         if self.mongo_sample_limit is not None:
             data["mongo_sample_limit"] = self.mongo_sample_limit
         if self.kafka_schema is not None:
@@ -2570,6 +2590,7 @@ class StructuredSourceCapabilities:
 
 class StructuredSourceDescriptor:
     def __init__(self, data: dict[str, Any]) -> None:
+        self.requires_schema = data.get("requires_schema")
         capabilities = data.get("capabilities")
         self.connector_id = str(data.get("connector_id") or "")
         self.connector_name = str(data.get("connector_name") or "")
@@ -2643,11 +2664,15 @@ class StructuredSourceSchemaResult:
 
 class StructuredSourceCapabilityResult:
     def __init__(self, data: dict[str, Any]) -> None:
+        self.database_import_modes = [
+            json_format.ParseDict(mode, ConnectorImportModeCapability())
+            for mode in data.get("database_import_modes", [])
+        ]
         self.capability_profile_hash = str(data.get("capability_profile_hash") or "")
         self.doris_cdc_available = bool(data.get("doris_cdc_available"))
         mysql_cdc_available = data.get("mysql_cdc_available")
         if mysql_cdc_available is not None and not isinstance(mysql_cdc_available, bool):
-            raise Error("ErrResponseInvalid", "structured source capability mysql_cdc_available must be a boolean")
+            raise Error(ERR_RESPONSE_INVALID, "structured source capability mysql_cdc_available must be a boolean")
         self.mysql_cdc_available = mysql_cdc_available is True
         disabled_reasons = data.get("disabled_reasons")
         self.disabled_reasons = [str(reason) for reason in disabled_reasons] if isinstance(disabled_reasons, list) else []
@@ -2835,6 +2860,9 @@ class TableHandle:
 
     def truncate(self) -> None:
         self.service().truncate_table(self.id)
+
+    def update_description(self, description: str) -> None:
+        self.service().update_table_description(self.id, description)
 
     def delete(self) -> None:
         self.service().delete_table(self.id)
@@ -3130,8 +3158,8 @@ class WorkflowRunHandle:
     def result(self) -> WorkflowExecutionResultEnvelope:
         return self._workflow.service().get_run_result(self._workflow.id, self.id)
 
-    def import_context(self) -> WorkflowImportContextEnvelope:
-        return self._workflow.service().get_run_import_context(self._workflow.id, self.id)
+    def import_context(self, *opts: Callable[["QueryOptions"], None]) -> WorkflowImportContextEnvelope:
+        return self._workflow.service().get_run_import_context(self._workflow.id, self.id, *opts)
 
     def import_files(self, *opts: Callable[["QueryOptions"], None]) -> WorkflowImportFileListEnvelope:
         return self._workflow.service().list_run_import_files(self._workflow.id, self.id, *opts)
@@ -3497,7 +3525,7 @@ class DynamicServiceInvokeSpec:
 class DynamicServiceInvokeResult:
     def __init__(self, value: object) -> None:
         if not isinstance(value, dict):
-            raise Error("ErrResponseInvalid", "dynamic service invoke response must be an object")
+            raise Error(ERR_RESPONSE_INVALID, "dynamic service invoke response must be an object")
         self.case_id = value.get("case_id")
         self.run_id = value.get("run_id")
         self.status = value.get("status")
@@ -3865,11 +3893,17 @@ class ImportTaskUpdateSpec:
         name: str = "",
         file_filter_config: Optional[dict[str, Any]] = None,
         uris: Optional[list[str]] = None,
+        structured_load_config: Optional[dict[str, Any]] = None,
+        expected_config_version: str = "",
+        replace_existing_target: bool = False,
     ) -> None:
         self.name = name
         self.load_mode_config = load_mode_config
         self.file_filter_config = file_filter_config
         self.uris = uris
+        self.structured_load_config = structured_load_config
+        self.expected_config_version = expected_config_version
+        self.replace_existing_target = replace_existing_target
 
     def updates(self) -> dict[str, Any]:
         updates: dict[str, Any] = {}
@@ -3883,6 +3917,11 @@ class ImportTaskUpdateSpec:
             if not self.uris:
                 raise ErrURLRequired
             updates["uris"] = self.uris
+        if self.structured_load_config is not None:
+            updates["structured_load_config"] = self.structured_load_config
+            updates["expected_config_version"] = self.expected_config_version
+            if self.replace_existing_target:
+                updates["replace_existing_target"] = True
         if not updates:
             raise ErrSourceConfigRequired
         return updates
@@ -4040,8 +4079,8 @@ class ImportTaskHandle:
     def resume(self) -> None:
         self._connector.service().resume_task(self.id)
 
-    def runs(self) -> ImportTaskRunListResult:
-        return self._connector.service().task_runs(self.id)
+    def runs(self, *opts: Callable[["QueryOptions"], None]) -> ImportTaskRunListResult:
+        return self._connector.service().task_runs(self.id, *opts)
 
     def files(self, *opts: Callable[["QueryOptions"], None]) -> ImportTaskFileListResult:
         return self._connector.service().task_files(with_query_param("task_id", self.id), *opts)
@@ -4096,7 +4135,7 @@ class ModelProviderHandle:
             raise ErrNameRequired
         result = self._service.create(name, *opts)
         if not result.id:
-            raise Error("ErrResponseInvalid", "provider backend data missing id")
+            raise Error(ERR_RESPONSE_INVALID, "provider backend data missing id")
         return ProviderBackendHandle(self, str(result.id)), result
 
     def backend(self, backend_id: str) -> "ProviderBackendHandle":
@@ -4288,7 +4327,9 @@ class ComputeResourceHandle:
         """Route-aligned escape hatch for explicit route-level control; prefer typed handle methods for user-facing workflows."""
         return self._workspace.compute()
 
-    def info(self) -> ComputeResource:
+    def info(self, *, include_worker_image_pins: bool = False) -> ComputeResource:
+        if include_worker_image_pins:
+            return self.service().get(self.id, include_worker_image_pins=True)
         return self.service().get(self.id)
 
     def runtime(self) -> list[ComputeWorkerRuntime]:
@@ -4538,7 +4579,7 @@ def _duplicate_name_error(kind: str, name: str) -> Error:
 
 def _parse_positive_int_id(value: int, kind: str) -> int:
     if value <= 0:
-        raise Error("ErrResponseInvalid", f"{kind} id is invalid: {value}")
+        raise Error(ERR_RESPONSE_INVALID, f"{kind} id is invalid: {value}")
     return int(value)
 
 def _created_string_path_id(value: str, kind: str) -> str:
@@ -4552,7 +4593,7 @@ def _created_int_path_id(value: int, kind: str) -> str:
     return str(value)
 
 def _created_id_error(kind: str) -> Error:
-    return Error("ErrResponseInvalid", f"{kind} create response missing id", details={"kind": kind})
+    return Error(ERR_RESPONSE_INVALID, f"{kind} create response missing id", details={"kind": kind})
 
 def agent_a2a_payload(result: AgentA2AResult) -> dict[str, Any]:
     """Return the A2A task/message object carried by an A2A result.
@@ -4563,9 +4604,9 @@ def agent_a2a_payload(result: AgentA2AResult) -> dict[str, Any]:
     try:
         payload = json.loads(result.json)
     except json.JSONDecodeError as err:
-        raise Error("ErrResponseInvalid", "A2A result missing payload") from err
+        raise Error(ERR_RESPONSE_INVALID, "A2A result missing payload") from err
     if not isinstance(payload, dict):
-        raise Error("ErrResponseInvalid", "A2A result missing payload")
+        raise Error(ERR_RESPONSE_INVALID, "A2A result missing payload")
     return _unwrap_agent_a2a_payload(payload)
 
 def _unwrap_agent_a2a_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -4582,10 +4623,10 @@ def _agent_a2a_string_field(result: AgentA2AResult, field: str, label: str) -> s
     try:
         payload = agent_a2a_payload(result)
     except Error as err:
-        raise Error("ErrResponseInvalid", f"A2A result missing {label}") from err
+        raise Error(ERR_RESPONSE_INVALID, f"A2A result missing {label}") from err
     value = payload.get(field)
     if not isinstance(value, str) or not value:
-        raise Error("ErrResponseInvalid", f"A2A result missing {label}")
+        raise Error(ERR_RESPONSE_INVALID, f"A2A result missing {label}")
     return value
 
 # A2A task states that end the internal message/send follow. The interrupted
@@ -4617,7 +4658,7 @@ def _a2a_event_cursor(payload: dict[str, Any]) -> int:
 def _a2a_wait_timeout_error(task_id: str) -> Error:
     # An exhausted wait budget is recoverable, not a task failure: the task id
     # lets the caller resume following the persisted task explicitly.
-    return Error("ErrTimeout", "A2A task wait timeout", details={"task_id": task_id})
+    return Error(ERR_TIMEOUT, "A2A task wait timeout", details={"task_id": task_id})
 
 def _a2a_follow_error(task_id: str, err: Error) -> Error:
     # Follow failures always carry the task id so callers can recover the task.
@@ -4642,6 +4683,19 @@ class AccountService:
     def current_credit(self) -> CurrentCreditResult:
         """Read the authenticated UC browser account's available credit."""
         return _product_message(self._client._request("GET", "/billing/credits/current", data_nullable=False), CurrentCreditResult(), "current credit data")
+
+    def list_billing_accounts(self) -> Any:
+        """Read the authenticated UC browser account's Billing Center accounts."""
+        return self._client._request("GET", "/billing/accounts/current")
+
+    def list_usage_aggregates(self, account_id: str, **query: Any) -> Any:
+        """Read grouped usage details for one Billing Center account."""
+        if not account_id:
+            raise ErrIDRequired
+        path = "/billing/accounts/" + urllib.parse.quote(account_id, safe="") + "/usage-aggregates"
+        if query:
+            path += "?" + urllib.parse.urlencode(query)
+        return self._client._request("GET", path)
 
     def begin_browser_login(self, return_to: str) -> StreamResponse:
         path = "/auth/login"
@@ -4767,6 +4821,30 @@ class AIStudioService:
         """Read agent_chat policy with a product identity; no workspace required."""
         return self._client._request("GET", "/aistudio/model-policy")
 
+    def sandbox_specifications(self) -> list:
+        from ._proto.product.agent_pb2 import SandboxCatalogSpec
+        data = self._client._request("GET", "/admin/aistudio/sandbox-specs")
+        if not isinstance(data, list):
+            raise Error(ERR_RESPONSE_INVALID, "sandbox specification data must be an array")
+        return [_product_message(item, SandboxCatalogSpec(), "sandbox specification data") for item in data]
+
+    def create_sandbox_specification(self, request):
+        from ._proto.product.agent_pb2 import SandboxCatalogSpec
+        body = json_format.MessageToDict(request, preserving_proto_field_name=True)
+        data = self._client._request("POST", "/admin/aistudio/sandbox-specs", body=body)
+        return _product_message(data, SandboxCatalogSpec(), "sandbox specification data")
+
+    def update_sandbox_specification(self, spec_id: str, request):
+        from ._proto.product.agent_pb2 import SandboxCatalogSpec
+        body = json_format.MessageToDict(request, preserving_proto_field_name=True)
+        data = self._client._request("PUT", f"/admin/aistudio/sandbox-specs/{_path_id(spec_id)}", body=body)
+        return _product_message(data, SandboxCatalogSpec(), "sandbox specification data")
+
+    def set_sandbox_specification_enabled(self, spec_id: str, enabled: bool):
+        from ._proto.product.agent_pb2 import SandboxCatalogSpec
+        data = self._client._request("PATCH", f"/admin/aistudio/sandbox-specs/{_path_id(spec_id)}/enabled", body={"enabled": enabled})
+        return _product_message(data, SandboxCatalogSpec(), "sandbox specification data")
+
     def service_slots(self) -> Any:
         return self._client._request("GET", "/admin/aistudio/service-slots")
 
@@ -4803,17 +4881,25 @@ class WorkspaceScopedService:
         require_envelope: bool = False,
         data_nullable: Optional[bool] = None,
     ) -> Any:
+        if not self._workspace_id:
+            raise ErrWorkspaceRequired
         if data_nullable is not None:
             return self._client._request(method, path, self._workspace_id, body, require_envelope, data_nullable=data_nullable)
         return self._client._request(method, path, self._workspace_id, body, require_envelope)
 
     def _stream(self, method: str, path: str, body: Optional[dict[str, Any]] = None) -> StreamResponse:
+        if not self._workspace_id:
+            raise ErrWorkspaceRequired
         return StreamResponse(self._client._stream(method, path, self._workspace_id, body))
 
     def _download(self, method: str, path: str, body: Optional[dict[str, Any]] = None) -> StreamResponse:
+        if not self._workspace_id:
+            raise ErrWorkspaceRequired
         return StreamResponse(self._client._stream(method, path, self._workspace_id, body, accept="*/*"))
 
     def _raw_request(self, method: str, path: str, data: bytes, content_type: str, *, require_envelope: bool = False) -> Any:
+        if not self._workspace_id:
+            raise ErrWorkspaceRequired
         return self._client._raw_request(method, path, self._workspace_id, data, content_type, require_envelope=require_envelope)
 
 class ResourceTagService(WorkspaceScopedService):
@@ -4893,7 +4979,7 @@ class IAMService(WorkspaceScopedService):
 
     def set_default_role(self, request: IAMSetDefaultRoleRequest) -> IAMSetDefaultRoleResult:
         _require_iam_request(request, IAMSetDefaultRoleRequest)
-        body = {"target_role_id": request.target_role_id, "expected_default_role_version": request.expected_default_role_version, "request_id": request.request_id}
+        body = {"target_role_id": request.target_role_id, "request_id": request.request_id}
         path = f"/workspaces/{_path_id(self._workspace_id)}/iam/me/default-role"
         return _product_message(self._request("PUT", path, body), IAMSetDefaultRoleResult(), "IAM default role data")
 
@@ -5482,6 +5568,14 @@ class IAMService(WorkspaceScopedService):
         )
         return _product_message(self._request("GET", path), IAMCurrentPrincipalCapabilitiesResult(), "IAM principal capabilities data")
 
+    def current_principal_capability_decisions(self, *capability_ids: str) -> IAMCurrentPrincipalCapabilityDecisionsResult:
+        """Query page-level permission decisions without downloading object scopes."""
+        path = _with_query(
+            f"/workspaces/{_path_id(self._workspace_id)}/iam/me/capabilities",
+            (with_query_values("capability_id", *capability_ids), with_query_values("view", "decisions")),
+        )
+        return _product_message(self._request("GET", path), IAMCurrentPrincipalCapabilityDecisionsResult(), "IAM principal decisions data")
+
     def role_inheritance(self, role_id: str) -> IAMRoleInheritanceResult:
         return _product_message(
             self._request("GET", f"/workspaces/{_path_id(self._workspace_id)}/iam/roles/{_path_id(role_id)}/inheritance"),
@@ -5673,9 +5767,14 @@ class IAMService(WorkspaceScopedService):
         }
 
 class RuntimeGatewayService:
-    """Task-grant and edge-registration callbacks on the native gateway."""
-    def __init__(self, client: Client) -> None:
+    """Native source callbacks and the workspace Product gateway."""
+    def __init__(self, client: Client, workspace_id: Optional[str] = None) -> None:
         self._client = client
+        self._workspace_id = workspace_id
+
+    def for_workspace(self, workspace_id: str) -> "RuntimeGatewayService":
+        """Use ordinary Product identity for models, published MCP and executor access."""
+        return RuntimeGatewayService(self._client, workspace_id)
 
     def _call(self, path: str, request: Message) -> Any:
         return self._client._request_endpoint("POST", self._client._native_url(path), body=MessageToDict(request, preserving_proto_field_name=True))
@@ -5687,19 +5786,50 @@ class RuntimeGatewayService:
         return _product_message(self._client._request("POST", "/edge-tokens/renew", body={"token":token}), RuntimeEdgeTokenRenewal(), "edge token renewal")
 
     def resolve_model(self, request: RuntimeModelResolveRequest) -> RuntimeModelResolution:
+        if self._workspace_id is not None:
+            if not request.model:
+                raise Error("ErrParamInvalid", "A workspace model name is required", status=400)
+            if request.gateway not in ("", "control-plane", "control-plane-model-gateway"):
+                raise Error("ErrParamInvalid", "Select the MOI workspace model gateway", status=400)
+            workspace = _path_id(self._workspace_id)
+            catalog = self._client.models(self._workspace_id).list(with_query_param("type", "chat"))
+            for model in catalog.models:
+                if model.model == request.model:
+                    result = RuntimeModelResolution(model=model.model, status="ready", protocol="openai_chat_completions")
+                    result.invoke.url = self._client._product_url(f"/workspaces/{workspace}/llm/chat/completions")
+                    return result
+            raise Error("ErrNotFound", "Requested model is absent from the workspace model catalog", status=404)
         return _product_message(self._call("/api/v1/models/resolve", request), RuntimeModelResolution(), "runtime model resolution")
 
     def invoke_model(self, request: dict[str, Any]) -> StreamResponse:
+        if self._workspace_id is not None:
+            path = f"/workspaces/{_path_id(self._workspace_id)}/llm/chat/completions"
+            return StreamResponse(self._client._stream("POST", path, self._workspace_id, body=request, accept="*/*"))
         return StreamResponse(self._client._stream_endpoint("POST", self._client._native_url("/api/v1/models/openai/chat/completions"), body=request, accept="*/*"))
 
     def mcp(self, request: RuntimeRPCRequest) -> Optional[RuntimeRPCResponse]:
         """Cancellation notifications return None on acceptance, not settlement."""
+        if self._workspace_id is not None:
+            path = f"/workspaces/{_path_id(self._workspace_id)}/published-mcp"
+            if request.method.startswith("notifications/") and not request.HasField("id"):
+                _notify_runtime_mcp(self._client, self._client._product_url(path), request, self._workspace_id)
+                return None
+            body = MessageToDict(request, preserving_proto_field_name=True)
+            return _product_message(self._client._request("POST", path, self._workspace_id, body=body), RuntimeRPCResponse(), "published workspace MCP")
         if request.method == "notifications/cancelled" and not request.HasField("id"):
             _notify_runtime_mcp(self._client, self._client._native_url("/api/v1/mcp/http"), request)
             return None
         return _product_message(self._call("/api/v1/mcp/http", request), RuntimeRPCResponse(), "runtime MCP")
 
     def authorize_executor(self, request: RuntimeExecutorAuthorizationRequest) -> None:
+        if self._workspace_id is not None:
+            if not self._workspace_id:
+                raise ErrWorkspaceRequired
+            body = MessageToDict(request, preserving_proto_field_name=True)
+            endpoint = self._client._native_url("/api/v1/runtime-executors/authorize")
+            self._client._request_endpoint("POST", endpoint, self._workspace_id, body=body,
+                operation_headers={"X-MOI-Executor-Operation": "check-product-executor-access"})
+            return
         self._call("/api/v1/runtime-executors/authorize", request)
 
     def apply_compute_binding_event(self, request: ComputeBindingEvent) -> dict[str, Any]:
@@ -5714,7 +5844,7 @@ def _notify_runtime_mcp(client: Client, endpoint: str, request: RuntimeRPCReques
     body = MessageToDict(request, preserving_proto_field_name=True)
     with client._stream_endpoint("POST", endpoint, workspace_id, body, accept="application/json") as response:
         if response.status != 202 or response.read(1):
-            raise Error("ErrResponseInvalid", "MCP notification requires an empty HTTP 202 acknowledgement", request_id=_request_id(response.headers))
+            raise Error(ERR_RESPONSE_INVALID, "MCP notification requires an empty HTTP 202 acknowledgement", request_id=_request_id(response.headers))
 
 
 class WebappService:
@@ -5751,6 +5881,9 @@ class WebappService:
 
     def create_conversation(self, body: dict[str, Any], *opts: Callable[["QueryOptions"], None]) -> Any:
         return self._request("POST", "/public/webapp/conversations", body, opts)
+
+    def fork_conversation(self, conversation_id: str, body: dict[str, Any], *opts: Callable[["QueryOptions"], None]) -> Any:
+        return self._request("POST", f"/public/webapp/conversations/{_path_id(conversation_id)}/forks", body, opts)
 
     def list_conversations(self, *opts: Callable[["QueryOptions"], None]) -> Any:
         return self._request("GET", "/public/webapp/conversations", opts=opts)
@@ -5871,6 +6004,10 @@ from ._proto.product.dashboard_pb2 import (
     DataDashboardChartSummary,
     DataDashboardChart,
     DataDashboardAlert,
+    DataDashboardPublishRequest,
+    DataDashboardPublication,
+    PublicDataDashboardChart,
+    PublicDataDashboard,
 )
 @dataclass
 class DashboardPreviewOptions:
@@ -5885,6 +6022,10 @@ def with_dashboard_preview_chart_id(chart_id: str) -> Callable[[DashboardPreview
 
 class DashboardService(WorkspaceScopedService):
     """Route-aligned escape hatch; prefer typed workflow handles for user-facing workflows."""
+
+    def __init__(self, client: Client, workspace_id: str = "") -> None:
+        self._client = client
+        self._workspace_id = workspace_id
 
     def connect_web_socket(self) -> "DashboardWebSocket":
         """固定工作区身份建连；不自动重连或重放写操作。"""
@@ -5920,6 +6061,27 @@ class DashboardService(WorkspaceScopedService):
 
     def delete(self, dashboard_id: str) -> DataDashboardMutationResult:
         return _product_message(self._request("DELETE", f"/data-dashboards/{_path_id(dashboard_id)}", None), DataDashboardMutationResult(), "dashboard data")
+
+    def get_data_dashboard_publication(self, dashboard_id: str) -> DataDashboardPublication:
+        """Publisher view; an unpublished dashboard returns only published=False."""
+        return _product_message(self._request("GET", f"/data-dashboards/{_path_id(dashboard_id)}/publication", None), DataDashboardPublication(), "dashboard data")
+
+    def publish_data_dashboard(self, dashboard_id: str, request: DataDashboardPublishRequest) -> DataDashboardPublication:
+        """Owner rejections keep code, localized message and details such as denied_charts on Error."""
+        if not isinstance(request, DataDashboardPublishRequest): raise TypeError("request has the wrong dashboard contract type")
+        return _product_message(self._request("POST", f"/data-dashboards/{_path_id(dashboard_id)}/publish", _dashboard_request_body(request)), DataDashboardPublication(), "dashboard data")
+
+    def get_public_data_dashboard(self, public_token: str) -> PublicDataDashboard:
+        """Anonymous public link read; product credentials and workspace/role headers are never sent."""
+        return _product_message(self._public_request("GET", f"/public/data-dashboards/{_path_id(public_token)}"), PublicDataDashboard(), "dashboard data")
+
+    def get_public_data_dashboard_chart_result(self, public_token: str, chart_id: str, *options: Callable[["QueryOptions"], None]) -> DataDashboardChartExecution:
+        """Anonymous published chart result; with_query_param("at", RFC3339Nano) selects a history snapshot."""
+        return _product_message(self._public_request("GET", _with_query(f"/public/data-dashboards/{_path_id(public_token)}/charts/{_path_id(chart_id)}/result", options)), DataDashboardChartExecution(), "dashboard data")
+
+    def _public_request(self, method: str, path: str) -> Any:
+        status, request_id, raw = self._client._public_raw_response(method, path, accept="application/json")
+        return _parse_response(raw, request_id, status=status)
 
     def create_chart(self, dashboard_id: str, request: DataDashboardChartMutationRequest) -> DataDashboardChart:
         if not isinstance(request, DataDashboardChartMutationRequest): raise TypeError("request has the wrong dashboard contract type")
@@ -6044,6 +6206,12 @@ class WorkspaceMemberService(WorkspaceScopedService):
     def invite_result(self, body: dict[str, Any]) -> ProductResult:
         return self._client._product_result("POST", "/user/create", workspace_id=self._workspace_id, body=body)
 
+    def resolve_invitation_sso_account(self, account: str) -> WorkspaceMemberResolveResult:
+        """Read-only enterprise SSO invitation account search (POST /user/resolve)."""
+        if not account or len(account) > 128 or account != account.strip() or re.search(r"\s", account):
+            raise ErrInvitationAccountInvalid
+        return _workspace_member_resolve_result(self._post("/user/resolve", {"sso_account": account}))
+
     def member(self, user_id: str) -> WorkspaceMember:
         if not user_id:
             raise ErrIDRequired
@@ -6109,8 +6277,8 @@ class WorkspaceMemberService(WorkspaceScopedService):
     def audit_logs(self, *opts: Callable[["AuditLogOptions"], None]) -> AuditLogListResult:
         return _audit_log_list_result(self._request("GET", _with_query("/audit/logs", opts)))
 
-    def audit_log_overview(self) -> AuditLogOverviewResult:
-        return _audit_log_overview_result(self._request("GET", "/audit/logs/overview"))
+    def audit_log_overview(self, *opts: Callable[["AuditLogOptions"], None]) -> AuditLogOverviewResult:
+        return _audit_log_overview_result(self._request("GET", _with_query("/audit/logs/overview", opts)))
 
     def _post(self, path: str, body: Optional[dict[str, Any]]) -> Any:
         return self._request("POST", path, body)
@@ -6136,8 +6304,9 @@ class CatalogService(WorkspaceScopedService):
     def catalog_file_content(self, file_id: str, capability: str) -> StreamResponse:
         return self._download("GET", f"/catalog-files/{_path_id(file_id)}/content?" + urllib.parse.urlencode({"capability": capability}))
 
-    def workspace_file_model_url(self, file_id: str) -> URLResult:
-        return _url_result(self._request("POST",f"/workspaces/{_path_id(self._workspace_id)}/files/{_path_id(file_id)}/model-url"))
+    def workspace_file_model_url(self, file_id: str, *, ttl: Optional[str] = None) -> URLResult:
+        body = {"ttl": ttl} if ttl is not None else None
+        return _url_result(self._request("POST",f"/workspaces/{_path_id(self._workspace_id)}/files/{_path_id(file_id)}/model-url", body))
 
     def garbage_collection(self, request: CatalogGarbageCollectionRequest) -> CatalogGarbageCollectionResult:
         if not isinstance(request, CatalogGarbageCollectionRequest): raise TypeError("request must be CatalogGarbageCollectionRequest")
@@ -6172,8 +6341,11 @@ class CatalogService(WorkspaceScopedService):
         """Return UI hints for 1–100 same-type candidates, not execution permission."""
         return _product_message(self._catalog_post("/catalog/allowed-actions", {"resource_type": resource_type, "resource_ids": resource_ids}), CatalogAllowedActionsResult(), "catalog allowed actions")
 
-    def tree(self, *, page_size: Optional[int] = None, page_token: Optional[str] = None, search: Optional[str] = None, resource_types: Optional[list[str]] = None, resource_id: Optional[int] = None, include_table_leaves: Optional[bool] = None) -> CatalogTreeResult:
+    def tree(self, *, page_size: Optional[int] = None, page_token: Optional[str] = None, search: Optional[str] = None, resource_types: Optional[list[str]] = None, resource_id: Optional[int] = None, include_table_leaves: Optional[bool] = None, include_navigation_only: bool = False) -> CatalogTreeResult:
         body = {key: value for key, value in {"page_size": page_size, "page_token": page_token, "search": search, "resource_id": resource_id, "include_table_leaves": include_table_leaves}.items() if value is not None}
+        body["include_relation_type"] = True
+        if include_navigation_only:
+            body["include_navigation_only"] = True
         if resource_types:
             body["resource_types"] = resource_types
         return _catalog_tree_result(self._catalog_post("/catalog/tree", body))
@@ -6321,7 +6493,7 @@ class CatalogService(WorkspaceScopedService):
     def database_children(self, database_id: int, *opts: Callable[["CatalogListOptions"], None]) -> DatabaseChildrenResult:
         if not database_id:
             raise ErrIDRequired
-        body: dict[str, Any] = {"id": database_id}
+        body: dict[str, Any] = {"id": database_id, "include_relation_type": True}
         _add_catalog_list_options(body, opts)
         return _database_children_result(self._catalog_post("/catalog/database/children", body))
 
@@ -6451,16 +6623,21 @@ class CatalogService(WorkspaceScopedService):
         return self.create_table(database_id, name, [column.to_dict() for column in columns], *opts)
 
     def table_info(self, table_id: int, *opts: Callable[["TableLookupOptions"], None]) -> CatalogTableInfoResult:
-        return _catalog_table_info_result(self._catalog_post("/catalog/table/info", _table_lookup_body(table_id, opts)))
+        body = _table_lookup_body(table_id, opts)
+        body["include_relation_type"] = True
+        return _catalog_table_info_result(self._catalog_post("/catalog/table/info", body))
 
     def table_info_raw(self, body: dict[str, Any]) -> CatalogTableInfoResult:
         return _catalog_table_info_result(self._catalog_post("/catalog/table/info", body))
 
     def multi_table_info(self, *table_ids: int) -> CatalogMultiTableInfoResult:
-        return _catalog_multi_table_info_result(self._catalog_post("/catalog/table/multi_info", {"ids": list(table_ids)}))
+        return _catalog_multi_table_info_result(self._catalog_post("/catalog/table/multi_info", {"ids": list(table_ids), "include_relation_type": True}))
 
     def multi_table_info_raw(self, body: dict[str, Any]) -> CatalogMultiTableInfoResult:
         return _catalog_multi_table_info_result(self._catalog_post("/catalog/table/multi_info", body))
+
+    def update_table_description(self, table_id: int, description: str) -> None:
+        self._catalog_post("/catalog/table/update", {"id": table_id, "description": description})
 
     def delete_table(self, table_id: int) -> None:
         if not table_id:
@@ -6663,6 +6840,11 @@ class CatalogService(WorkspaceScopedService):
         workspace_id = _path_id(self._workspace_id)
         return self._download("GET", f"/workspaces/{workspace_id}/files/{_path_id(file_id)}/download")
 
+    def delete_workspace_file(self, file_id: str) -> None:
+        """Delete an unreferenced workspace file through Catalog."""
+        workspace_id = _path_id(self._workspace_id)
+        self._request("DELETE", f"/workspaces/{workspace_id}/files/{_path_id(file_id)}")
+
     def _upload_payload(self, filename: str, data: bytes, content_type: str = "application/octet-stream", external_source_uri: Optional[str] = None) -> tuple[bytes, str]:
         if not filename:
             raise Error("ErrFilenameRequired", "filename is required")
@@ -6785,7 +6967,7 @@ def _knowledge_runtime_request_body(request: Message) -> dict[str, Any]:
     def encode_integer_fields(message: Message, encoded: dict[str, Any]) -> None:
         for field, value in message.ListFields():
             if field.type == field.TYPE_INT64:
-                encoded[field.name] = value
+                encoded[field.name] = list(value) if field.is_repeated else value
             elif field.message_type is not None and not field.message_type.full_name.startswith("google.protobuf."):
                 if field.is_repeated:
                     for index, child in enumerate(value):
@@ -7179,6 +7361,19 @@ class KnowledgeService(WorkspaceScopedService):
             )
         )
 
+    def get_embedding_settings(self, model_id: str) -> KnowledgeEmbeddingSettings:
+        return _product_message(
+            self._request("GET", f"/semantic-models/{_path_id(model_id)}/embedding-settings"),
+            KnowledgeEmbeddingSettings(), "knowledge embedding settings",
+        )
+
+    def submit_embedding_update(self, model_id: str, request: KnowledgeEmbeddingUpdateRequest) -> KnowledgeEmbeddingUpdateResult:
+        return _product_message(
+            self._request("POST", f"/semantic-models/{_path_id(model_id)}/embedding-updates",
+                          MessageToDict(request, preserving_proto_field_name=True)),
+            KnowledgeEmbeddingUpdateResult(), "knowledge embedding update",
+        )
+
     def list_source_jobs(self, model_id: str) -> SemanticModelSourceJobListResult:
         return _semantic_model_source_job_list_result(self._request("GET", f"/semantic-models/{_path_id(model_id)}/source-jobs"))
 
@@ -7249,78 +7444,6 @@ class KnowledgeService(WorkspaceScopedService):
     def validate_raw(self, model_id: str) -> SemanticValidateResult:
         return _semantic_validate_result(self._request("POST", f"/semantic-models/{_path_id(model_id)}/validate", None))
 
-    def search_drawings(
-        self,
-        knowledge_base_id: int,
-        *,
-        drawing_number: Optional[str] = None,
-        query: Optional[str] = None,
-        query_image_path: Optional[str] = None,
-        query_image_bytes: Optional[bytes] = None,
-        query_image_filename: Optional[str] = None,
-        query_image: Any = None,
-        top_k: Optional[int] = None,
-    ) -> dict[str, Any]:
-        """Run POST /newmoi/drawings/search. Exact drawing_number is JSON; a query image is multipart."""
-        if knowledge_base_id is None or int(knowledge_base_id) <= 0:
-            raise ErrKnowledgeBaseIDRequired
-        number = (drawing_number or "").strip()
-        query_text = (query or "").strip()
-        filename = (query_image_filename or "").strip()
-        file_bytes: Optional[bytes] = None
-        if query_image_path:
-            with open(query_image_path, "rb") as handle:
-                file_bytes = handle.read()
-            if not filename:
-                filename = os.path.basename(query_image_path)
-        elif query_image_bytes is not None:
-            file_bytes = query_image_bytes
-        elif query_image is not None:
-            file_bytes = query_image.read() if hasattr(query_image, "read") else bytes(query_image)
-        if file_bytes is not None and not filename:
-            raise Error("ErrFilenameRequired", "filename is required")
-        if not number and not query_text and file_bytes is None:
-            raise ErrQueryRequired
-        if file_bytes is None:
-            body: dict[str, Any] = {"knowledge_base_id": int(knowledge_base_id)}
-            if number:
-                body["drawing_number"] = number
-            if query_text:
-                body["query"] = query_text
-            if top_k is not None:
-                body["top_k"] = int(top_k)
-            return _drawing_search_result(self._request("POST", "/drawings/search", body))
-        fields: dict[str, str] = {"knowledge_base_id": str(int(knowledge_base_id))}
-        if number:
-            fields["drawing_number"] = number
-        if query_text:
-            fields["query"] = query_text
-        if top_k is not None:
-            fields["top_k"] = str(int(top_k))
-        boundary = "moi-product-sdk-" + uuid.uuid4().hex
-        raw = _multipart_body(boundary, fields, [("file", filename, file_bytes)])
-        value = self._raw_request(
-            "POST",
-            "/drawings/search",
-            raw,
-            f"multipart/form-data; boundary={boundary}",
-        )
-        return _drawing_search_result(value)
-
-    def get_drawing_provenance(self, knowledge_base_id: int, source_file_id: str, page_number: Optional[int] = None) -> dict[str, Any]:
-        """Run GET /newmoi/drawings/{source_file_id}/provenance."""
-        if knowledge_base_id is None or int(knowledge_base_id) <= 0:
-            raise ErrKnowledgeBaseIDRequired
-        if not source_file_id:
-            raise ErrIDRequired
-        params = [("knowledge_base_id", str(int(knowledge_base_id)))]
-        if page_number is not None and page_number > 0:
-            params.append(("page_number", str(int(page_number))))
-        value = self._request("GET", _with_query(f"/drawings/{_path_id(source_file_id)}/provenance", tuple(with_query_param(key, item) for key, item in params)))
-        if not isinstance(value, dict):
-            raise Error("ErrResponseInvalid", "drawing provenance response is invalid")
-        return value
-
     def legacy_vector_indexes(self) -> Any:
         return self._request("GET", "/vector-indexes")
 
@@ -7341,7 +7464,7 @@ class WorkflowService(WorkspaceScopedService):
         body = {"task": MessageToDict(request, preserving_proto_field_name=True)}
         value = self._request("POST", f"/workspaces/{_path_id(self._workspace_id)}/tasks", body)
         if not isinstance(value, dict) or set(value) != {"task"}:
-            raise Error("ErrResponseInvalid", "worker task response is invalid")
+            raise Error(ERR_RESPONSE_INVALID, "worker task response is invalid")
         return _product_message(value["task"], WorkflowWorkerTask(), "worker task")
 
     def versions(self, workflow_id: str) -> WorkflowVersionList:
@@ -7683,15 +7806,15 @@ class WorkflowService(WorkspaceScopedService):
             self._request("GET", f"/workflow/v2/workflow-apps/executions/{_path_id(execution_id)}/result")
         )
 
-    def get_run_import_context(self, workflow_id: str, execution_id: str) -> WorkflowImportContextEnvelope:
+    def get_run_import_context(self, workflow_id: str, execution_id: str, *opts: Callable[["QueryOptions"], None]) -> WorkflowImportContextEnvelope:
         workflow_path, execution_path = _workflow_run_path(workflow_id, execution_id)
         return _workflow_import_context_envelope(
-            self._request("GET", f"/workflow/v2/workflow-apps/{workflow_path}/executions/{execution_path}/import-context")
+            self._request("GET", _with_query(f"/workflow/v2/workflow-apps/{workflow_path}/executions/{execution_path}/import-context", opts))
         )
 
-    def get_run_import_context_by_id(self, execution_id: str) -> WorkflowImportContextEnvelope:
+    def get_run_import_context_by_id(self, execution_id: str, *opts: Callable[["QueryOptions"], None]) -> WorkflowImportContextEnvelope:
         return _workflow_import_context_envelope(
-            self._request("GET", f"/workflow/v2/workflow-apps/executions/{_path_id(execution_id)}/import-context")
+            self._request("GET", _with_query(f"/workflow/v2/workflow-apps/executions/{_path_id(execution_id)}/import-context", opts))
         )
 
     def list_run_import_files(self, workflow_id: str, execution_id: str, *opts: Callable[["QueryOptions"], None]) -> WorkflowImportFileListEnvelope:
@@ -8200,7 +8323,7 @@ class AgentService(WorkspaceScopedService):
         path = _agent_resource_path(self._workspace_id, "agent-runtime-tasks", f"/{_path_id(task_id)}/browser")
         proof = self._request("POST", path + "/token", {})
         if not isinstance(proof, dict) or not isinstance(proof.get("token"), str) or not proof["token"]:
-            raise Error("ErrResponseInvalid", "browser token response has no token")
+            raise Error(ERR_RESPONSE_INVALID, "browser token response has no token")
         endpoint = urlsplit(self._client._product_url(path + "/stream"))
         target = urlunsplit(("wss" if endpoint.scheme == "https" else "ws", endpoint.netloc, endpoint.path, "mode=view" if read_only else endpoint.query, ""))
         timeout = self._client._config.timeout
@@ -8230,6 +8353,11 @@ class AgentService(WorkspaceScopedService):
 
     def executor_health(self) -> ExecutorHealthResponse:
         return _product_message(self._request("GET", "/agent-executors/health"), ExecutorHealthResponse(), "executor health data")
+
+    def automation_sandbox_health(self) -> ExecutorHealthResponse:
+        """List managed executors the current Role can bind to an automation."""
+        path = "/agent-executors/health?purpose=automation"
+        return _product_message(self._request("GET", path), ExecutorHealthResponse(), "automation sandbox health data")
 
     def get_skill_candidate_confirmation(self, task_id: str, call_id: str, source_digest: str) -> SkillCandidateConfirmationResult:
         path = _agent_resource_path(self._workspace_id, "agent-runtime-tasks", f"/{_path_id(task_id)}/skills/confirmation")
@@ -8330,6 +8458,8 @@ class AgentService(WorkspaceScopedService):
 
     def create_plugin_connection(self, req: PluginCreateConnectionRequest) -> PluginConnection:
         body = {"release_namespace": req.release_namespace, "release_id": req.release_id, "requirement": req.requirement, "profile": req.profile, "executor_id": req.executor_id, "name": req.name}
+        if req.setup_operation_id:
+            body["setup_operation_id"] = req.setup_operation_id
         return _product_message(self._resource("POST", "plugin-connections", "", body, (), require_envelope=True), PluginConnection(), "plugin connection")
 
     def list_plugin_connections(self, *opts: Callable[["QueryOptions"], None]) -> PluginConnectionList:
@@ -8350,19 +8480,27 @@ class AgentService(WorkspaceScopedService):
 
     def store_plugin_secret(self, connection_id: str, req: PluginStoreSecretRequest) -> PluginAuthorizationStatus:
         body = {"expected_version": req.expected_version, "fields": dict(req.fields)}
+        if req.setup_operation_id:
+            body["setup_operation_id"] = req.setup_operation_id
         return _product_message(self._resource("POST", "plugin-connections", f"/{_path_id(connection_id)}/secret", body, (), require_envelope=True), PluginAuthorizationStatus(), "plugin authorization")
 
-    def begin_plugin_oauth(self, connection_id: str, expected_version: int) -> PluginOAuthAction:
+    def begin_plugin_oauth(self, connection_id: str, expected_version: int, *, setup_operation_id: str = "") -> PluginOAuthAction:
         """Code grants return a signed-in browser handoff; device grants return the direct user action."""
-        return _product_message(self._resource("POST", "plugin-connections", f"/{_path_id(connection_id)}/oauth", {"expected_version": expected_version, "initiator": "external"}, (), require_envelope=True), PluginOAuthAction(), "plugin authorization action")
+        body = {"expected_version": expected_version, "initiator": "external"}
+        if setup_operation_id:
+            body["setup_operation_id"] = setup_operation_id
+        return _product_message(self._resource("POST", "plugin-connections", f"/{_path_id(connection_id)}/oauth", body, (), require_envelope=True), PluginOAuthAction(), "plugin authorization action")
 
     def poll_plugin_oauth(self, connection_id: str, attempt_id: str, expected_version: int) -> PluginOAuthProgress:
         """One device poll, no retries. Respect poll_after before the next call."""
         value = self._resource("POST", "plugin-connections", f"/{_path_id(connection_id)}/oauth/{_path_id(attempt_id)}/poll", {"expected_version": expected_version}, (), require_envelope=True)
         return _product_message(value, PluginOAuthProgress(), "plugin authorization progress")
 
-    def disconnect_plugin_connection(self, connection_id: str, expected_generation: int) -> PluginMutationResult:
-        return _product_message(self._resource("POST", "plugin-connections", f"/{_path_id(connection_id)}/disconnect", {"expected_generation": expected_generation}, (), require_envelope=True), PluginMutationResult(), "plugin disconnect")
+    def disconnect_plugin_connection(self, connection_id: str, expected_generation: int, *, setup_operation_id: str = "") -> PluginMutationResult:
+        body = {"expected_generation": expected_generation}
+        if setup_operation_id:
+            body["setup_operation_id"] = setup_operation_id
+        return _product_message(self._resource("POST", "plugin-connections", f"/{_path_id(connection_id)}/disconnect", body, (), require_envelope=True), PluginMutationResult(), "plugin disconnect")
     def list_agent_catalog_cards(self, *opts: Callable[["QueryOptions"], None]) -> AgentCatalogCardListResult:
         """Return the authorized Agent and Team cards shown in the MOI catalog."""
         path = f"/workspaces/{_path_id(self._workspace_id)}/agent-cards"
@@ -8389,7 +8527,7 @@ class AgentService(WorkspaceScopedService):
             return result
         task_id = payload.get("id")
         if not isinstance(task_id, str) or not task_id:
-            raise Error("ErrResponseInvalid", "A2A task result missing task id")
+            raise Error(ERR_RESPONSE_INVALID, "A2A task result missing task id")
         deadline = time.monotonic() + self._client._config.a2a_wait_timeout
         return self._a2a_follow_task(selector, task_id, _a2a_event_cursor(payload), deadline)
 
@@ -8493,7 +8631,9 @@ class AgentService(WorkspaceScopedService):
                 line = raw.decode("utf-8", "replace").rstrip("\r\n")
                 if not line:
                     if data_lines:
-                        frame_cursor, frame_terminal = self._a2a_stream_frame(task_id, "\n".join(data_lines))
+                        frame_cursor, frame_terminal = self._a2a_stream_frame(
+                            task_id, "\n".join(data_lines), stream.status, _request_id(stream.headers),
+                        )
                         cursor = max(cursor, frame_cursor)
                         frames += 1
                         data_lines = []
@@ -8514,18 +8654,17 @@ class AgentService(WorkspaceScopedService):
             stream.close()
         return terminal, cursor, frames
 
-    def _a2a_stream_frame(self, task_id: str, data: str) -> tuple[int, bool]:
+    def _a2a_stream_frame(self, task_id: str, data: str, status: int = 0, request_id: str = "") -> tuple[int, bool]:
         try:
             envelope = json.loads(data)
         except json.JSONDecodeError as err:
-            raise _a2a_follow_error(task_id, Error("ErrResponseInvalid", "A2A stream frame is not valid JSON")) from err
+            raise _a2a_follow_error(task_id, Error(ERR_RESPONSE_INVALID, "A2A stream frame is not valid JSON", status=status, request_id=request_id)) from err
         if not isinstance(envelope, dict):
-            raise _a2a_follow_error(task_id, Error("ErrResponseInvalid", "A2A stream frame is not a JSON-RPC envelope"))
-        rpc_error = envelope.get("error")
-        if isinstance(rpc_error, dict):
-            code = rpc_error.get("code")
-            message = rpc_error.get("message")
-            raise _a2a_follow_error(task_id, Error(str(code), message if isinstance(message, str) else "", data=rpc_error.get("data")))
+            raise _a2a_follow_error(task_id, Error(ERR_RESPONSE_INVALID, "A2A stream frame is not a JSON-RPC envelope", status=status, request_id=request_id))
+        if "error" in envelope:
+            if "jsonrpc" not in envelope:
+                raise _a2a_follow_error(task_id, Error(ERR_RESPONSE_INVALID, "product error response is invalid", status=status, request_id=request_id))
+            raise _a2a_follow_error(task_id, _parse_error(status, data.encode("utf-8"), request_id))
         result = envelope.get("result")
         if not isinstance(result, dict):
             return 0, False
@@ -8613,7 +8752,10 @@ class AgentService(WorkspaceScopedService):
         return self._resource("PATCH", resource, tail_path, body, opts)
 
     def resource_delete(self, resource: str, tail_path: str = "", *opts: Callable[["QueryOptions"], None]) -> Any:
-        """Route-aligned Agent resource proxy escape hatch; prefer AgentHandle A2A helpers for user-facing workflows."""
+        """Route-aligned Agent resource proxy escape hatch; prefer AgentHandle A2A helpers for user-facing workflows.
+
+        Workspace Agent conversations do not publish DELETE; archive them with resource_patch and {"status": "archived"}.
+        """
         return self._resource("DELETE", resource, tail_path, None, opts)
 
     def resource_any(self, method: str, resource: str, tail_path: str, body: Optional[dict[str, Any]] = None, *opts: Callable[["QueryOptions"], None]) -> Any:
@@ -8980,6 +9122,10 @@ def _validate_memory_metadata_filter(extra_metadata_filter: Optional[dict[str, A
 
 class ModelService(WorkspaceScopedService):
     """Route-aligned escape hatch; prefer typed provider backend and router handles for user-facing workflows."""
+
+    def admit_device_chatgpt_source(self) -> DeviceSourceAdmission:
+        path = f"/workspaces/{_path_id(self._workspace_id)}/model-sources/chatgpt-device/admission"
+        return _product_message(self._request("GET", path), DeviceSourceAdmission(), "device model source admission")
 
     def create_workspace_llm_backend(self,request: WorkspaceLLMBackendCreateRequest) -> WorkspaceLLMBackend:
         if not isinstance(request,WorkspaceLLMBackendCreateRequest): raise TypeError("request must be WorkspaceLLMBackendCreateRequest")
@@ -9357,6 +9503,13 @@ class ConnectorService(WorkspaceScopedService):
         data = self._connector_post(f"/connectors/{_path_id(connector_id)}/rest-api/preview", preview.body())
         return _product_message(data, RESTReadResult(), "REST API preview data")
 
+    def inspect_jdbc(self, connector_id: str, request: ConnectorJDBCInspectRequest) -> ConnectorJDBCInspection:
+        if not connector_id:
+            raise ErrConnectorIDRequired
+        body = MessageToDict(request, preserving_proto_field_name=True)
+        data = self._connector_post(f"/connectors/{_path_id(connector_id)}/jdbc/inspect", body)
+        return _product_message(data, ConnectorJDBCInspection(), "JDBC inspection data")
+
     def files(self, *opts: Callable[["QueryOptions"], None]) -> ConnectorFileListResult:
         return _connector_file_list_result(self._request("GET", _with_query("/connectors/files/list", opts)))
 
@@ -9499,6 +9652,7 @@ class ConnectorService(WorkspaceScopedService):
         collection: str = "",
         mongo_sample_limit: Optional[int] = None,
         kafka_schema: Optional[StructuredKafkaSchemaSpec] = None,
+        database_import: bool = False,
     ) -> StructuredSourceSchemaResult:
         if not connector_id:
             raise ErrConnectorIDRequired
@@ -9516,7 +9670,7 @@ class ConnectorService(WorkspaceScopedService):
             table=table,
             collection=collection,
         )
-        request = StructuredSourceSchemaRequest(connector_id, source, mongo_sample_limit, kafka_schema)
+        request = StructuredSourceSchemaRequest(connector_id, source, mongo_sample_limit, kafka_schema, database_import)
         return _structured_source_schema_result(self._connector_post("/connectors/structured/v1/source/schema", request.body()))
 
     def structured_source_capability(
@@ -9535,12 +9689,14 @@ class ConnectorService(WorkspaceScopedService):
             raise ErrDatabaseRequired
         if not table:
             raise ErrTableRequired
+        is_mongo = source_type.lower() in ("mongodb", "source_type_mongodb")
         source = StructuredSourceRef(
             connector_id=connector_id,
             source_type=source_type,
             database=database,
             schema=schema,
-            table=table,
+            table="" if is_mongo else table,
+            collection=table if is_mongo else "",
         )
         return _structured_source_capability_result(
             self._connector_post(
@@ -9767,10 +9923,10 @@ class ConnectorService(WorkspaceScopedService):
     def task_files(self, *opts: Callable[["QueryOptions"], None]) -> ImportTaskFileListResult:
         return _import_task_file_list_result(self._request("GET", _with_query("/task/files", opts)))
 
-    def task_runs(self, task_id: str) -> ImportTaskRunListResult:
+    def task_runs(self, task_id: str, *opts: Callable[["QueryOptions"], None]) -> ImportTaskRunListResult:
         if not task_id:
             raise ErrTaskIDRequired
-        path = _with_query("/task/runs", (with_query_param("task_id", task_id),))
+        path = _with_query("/task/runs", (with_query_param("task_id", task_id), *opts))
         return _import_task_run_list_result(self._request("GET", path))
 
     def retry_task_files(self, task_id: str, *ids: str) -> None:
@@ -10172,9 +10328,9 @@ def _dashboard_socket_call(operation: Callable[[], Any]) -> Any:
         raw = exc.resp_body.encode() if isinstance(exc.resp_body, str) else exc.resp_body
         raise _parse_error(exc.status_code, raw or b"", _request_id(exc.resp_headers)) from exc
     except (TimeoutError, websocket.WebSocketTimeoutException) as exc:
-        raise Error("ErrTimeout", "request timeout") from exc
+        raise Error(ERR_TIMEOUT, "request timeout") from exc
     except (OSError, websocket.WebSocketException) as exc:
-        raise Error("ErrTransportUnavailable", "no response was received from the service") from exc
+        raise Error(ERR_TRANSPORT_UNAVAILABLE, "no response was received from the service") from exc
 
 
 class DashboardWebSocket:
@@ -10228,10 +10384,10 @@ class DashboardWebSocket:
             try:
                 raw = _dashboard_socket_call(self._connection.recv)
                 if not isinstance(raw, str):
-                    raise Error("ErrResponseInvalid", "dashboard response must be text")
+                    raise Error(ERR_RESPONSE_INVALID, "dashboard response must be text")
                 frame = json_format.Parse(raw, DataDashboardWebSocketMessage())
             except (json_format.ParseError, ValueError, TypeError) as exc:
-                raise Error("ErrResponseInvalid", "dashboard response is invalid") from exc
+                raise Error(ERR_RESPONSE_INVALID, "dashboard response is invalid") from exc
             finally:
                 if timeout is not None:
                     self._connection.settimeout(previous)
@@ -10239,12 +10395,12 @@ class DashboardWebSocket:
             try:
                 failure = json_format.ParseDict(dict(frame.data), DataDashboardWebSocketError())
             except (json_format.ParseError, ValueError, TypeError) as exc:
-                raise Error("ErrResponseInvalid", "dashboard error response is invalid") from exc
+                raise Error(ERR_RESPONSE_INVALID, "dashboard error response is invalid") from exc
             if not 400 <= failure.status <= 599 or not failure.code or not failure.msg:
-                raise Error("ErrResponseInvalid", "dashboard error response is invalid")
+                raise Error(ERR_RESPONSE_INVALID, "dashboard error response is invalid")
             raise Error(failure.code, failure.msg, status=failure.status, data=json.loads(raw))
         if frame.message_type not in (DataDashboardWebSocketMessage.pong, DataDashboardWebSocketMessage.dashboard_preview_result, DataDashboardWebSocketMessage.dashboard_chart_create_result, DataDashboardWebSocketMessage.dashboard_chart_update_result):
-            raise Error("ErrResponseInvalid", "dashboard response has an unknown message type")
+            raise Error(ERR_RESPONSE_INVALID, "dashboard response has an unknown message type")
         return frame
 
 
@@ -10297,26 +10453,64 @@ class SQLQueryWebSocket:
 class ComputeService(WorkspaceScopedService):
     """Route-aligned escape hatch; prefer typed compute resource handles for user-facing workflows."""
 
+    def __init__(self, client: Client, workspace_id: str) -> None:
+        # The compute spec administration routes are also served for Genesis
+        # administrators, who call them without a workspace. Workspace compute
+        # operations still require one through _request below.
+        self._client = client
+        self._workspace_id = workspace_id
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        body: Optional[dict[str, Any]] = None,
+        require_envelope: bool = False,
+        data_nullable: Optional[bool] = None,
+    ) -> Any:
+        if not self._workspace_id:
+            raise ErrWorkspaceRequired
+        return super()._request(method, path, body, require_envelope, data_nullable)
+
+    def _platform_request(
+        self,
+        method: str,
+        path: str,
+        body: Optional[dict[str, Any]] = None,
+        require_envelope: bool = False,
+        data_nullable: Optional[bool] = None,
+    ) -> Any:
+        # Forwards the workspace verbatim, including an empty one; an empty
+        # workspace simply omits the X-Workspace-ID header. Only the platform
+        # administrator routes below may use it.
+        if data_nullable is not None:
+            return self._client._request(method, path, self._workspace_id, body, require_envelope, data_nullable=data_nullable)
+        return self._client._request(method, path, self._workspace_id, body, require_envelope)
+
+    def _platform_result(self, method: str, path: str, body: Optional[dict[str, Any]] = None) -> ProductResult:
+        return self._client._product_result(method, path, workspace_id=self._workspace_id, body=body)
+
+    def _workspace_result(self, method: str, path: str, body: Optional[dict[str, Any]] = None) -> ProductResult:
+        if not self._workspace_id:
+            raise ErrWorkspaceRequired
+        return self._client._product_result(method, path, workspace_id=self._workspace_id, body=body)
+
     def list(self, *opts: Callable[["ListOptions"], None]) -> list[ComputeResource]:
         return _compute_resource_list(self._request("GET", _with_list_query("/compute-resources", opts)))
 
     def specs(self) -> list[ComputeResourceSpec]:
-        return _compute_resource_spec_list(self._request("GET", "/compute-resource-specs"))
+        return _compute_resource_spec_list(self._platform_request("GET", "/compute-resource-specs"))
 
     def specs_result(self) -> ProductResult:
-        return self._client._product_result("GET", "/compute-resource-specs", workspace_id=self._workspace_id)
+        return self._platform_result("GET", "/compute-resource-specs")
 
     def spec_management_permission(self) -> ComputeResourceSpecManagementPermission:
         return _compute_resource_spec_management_permission(
-            self._request("GET", "/compute-resource-specs/management-permission")
+            self._platform_request("GET", "/compute-resource-specs/management-permission")
         )
 
     def spec_management_permission_result(self) -> ProductResult:
-        return self._client._product_result(
-            "GET",
-            "/compute-resource-specs/management-permission",
-            workspace_id=self._workspace_id,
-        )
+        return self._platform_result("GET", "/compute-resource-specs/management-permission")
 
     def create_spec(
         self,
@@ -10330,7 +10524,7 @@ class ComputeService(WorkspaceScopedService):
         *opts: Callable[["ComputeSpecOptions"], None],
     ) -> ComputeResourceSpec:
         return _compute_resource_spec(
-            self._request(
+            self._platform_request(
                 "POST",
                 "/compute-resource-specs",
                 _compute_spec_body(spec_id, kind, family, family_name, family_name_en, cpu_milli, memory_mib, opts),
@@ -10338,43 +10532,32 @@ class ComputeService(WorkspaceScopedService):
         )
 
     def create_spec_raw(self, body: dict[str, Any]) -> Any:
-        return self._request("POST", "/compute-resource-specs", body)
+        return self._platform_request("POST", "/compute-resource-specs", body)
 
     def create_spec_result(self, body: dict[str, Any]) -> ProductResult:
-        return self._client._product_result(
-            "POST",
-            "/compute-resource-specs",
-            workspace_id=self._workspace_id,
-            body=body,
-        )
+        return self._platform_result("POST", "/compute-resource-specs", body)
 
     def update_spec(self, spec_id: str, *opts: Callable[["ComputeSpecUpdateOptions"], None]) -> ComputeResourceSpec:
         return _compute_resource_spec(
-            self._request("PUT", f"/compute-resource-specs/{_path_id(spec_id)}", _compute_spec_update_body(opts))
+            self._platform_request("PUT", f"/compute-resource-specs/{_path_id(spec_id)}", _compute_spec_update_body(opts))
         )
 
     def update_spec_raw(self, spec_id: str, body: dict[str, Any]) -> Any:
-        return self._request("PUT", f"/compute-resource-specs/{_path_id(spec_id)}", body)
+        return self._platform_request("PUT", f"/compute-resource-specs/{_path_id(spec_id)}", body)
 
     def update_spec_result(self, spec_id: str, body: dict[str, Any]) -> ProductResult:
-        return self._client._product_result(
-            "PUT",
-            f"/compute-resource-specs/{_path_id(spec_id)}",
-            workspace_id=self._workspace_id,
-            body=body,
-        )
+        return self._platform_result("PUT", f"/compute-resource-specs/{_path_id(spec_id)}", body)
 
     def set_spec_enabled(self, spec_id: str, enabled: bool) -> ComputeResourceSpec:
         return _compute_resource_spec(
-            self._request("PATCH", f"/compute-resource-specs/{_path_id(spec_id)}/enabled", {"enabled": enabled})
+            self._platform_request("PATCH", f"/compute-resource-specs/{_path_id(spec_id)}/enabled", {"enabled": enabled})
         )
 
     def set_spec_enabled_result(self, spec_id: str, enabled: bool) -> ProductResult:
-        return self._client._product_result(
+        return self._platform_result(
             "PATCH",
             f"/compute-resource-specs/{_path_id(spec_id)}/enabled",
-            workspace_id=self._workspace_id,
-            body={"enabled": enabled},
+            {"enabled": enabled},
         )
 
     def create(
@@ -10417,12 +10600,7 @@ class ComputeService(WorkspaceScopedService):
             raise ErrMemoryRequired
         body = _compute_create_body(name, spec_id, cpu, memory_gib, opts)
         body["kind"] = kind
-        return self._client._product_result(
-            "POST",
-            "/compute-resources",
-            workspace_id=self._workspace_id,
-            body=body,
-        )
+        return self._workspace_result("POST", "/compute-resources", body)
 
     def worker_images(self, *opts: Callable[["QueryOptions"], None]) -> list[WorkerImage]:
         return _worker_image_list(self._request("GET", _with_query("/compute-resources/worker-images", opts)))
@@ -10442,10 +10620,13 @@ class ComputeService(WorkspaceScopedService):
     def admin_runtime(self, compute_resource_id: str) -> list[ComputeWorkerRuntime]:
         if not compute_resource_id.strip():
             raise ErrIDRequired
-        return _compute_worker_runtime_list(self._request("GET", f"/admin/compute-resources/{_path_id(compute_resource_id)}/runtime", require_envelope=True))
+        return _compute_worker_runtime_list(self._platform_request("GET", f"/admin/compute-resources/{_path_id(compute_resource_id)}/runtime", require_envelope=True))
 
-    def get(self, resource_id: str) -> ComputeResource:
-        return _compute_resource(self._request("GET", f"/compute-resources/{_path_id(resource_id)}"))
+    def get(self, resource_id: str, *, include_worker_image_pins: bool = False) -> ComputeResource:
+        path = f"/compute-resources/{_path_id(resource_id)}"
+        if include_worker_image_pins:
+            path = _with_query(path, (with_query_param("include_worker_image_pins", "true"),))
+        return _compute_resource(self._request("GET", path))
 
     def update(self, resource_id: str, *opts: Callable[["ComputeUpdateOptions"], None]) -> ComputeResource:
         return _compute_resource(self._request("PUT", f"/compute-resources/{_path_id(resource_id)}", _compute_update_body(opts)))
@@ -10474,20 +10655,27 @@ class ComputeService(WorkspaceScopedService):
         return _compute_resource(self._request("POST", f"/compute-resources/{_path_id(resource_id)}/{action}", {}))
 
     def admin_list(self, *opts: Callable[["ListOptions"], None]) -> AdminComputeResourceListResult:
-        return _admin_compute_resource_list_result(self._request("GET", _with_list_query("/admin/compute-resources", opts)))
+        return _admin_compute_resource_list_result(self._platform_request("GET", _with_list_query("/admin/compute-resources", opts)))
 
     def admin_preflight_delete(self, resource_id: str) -> ComputeDeletePreflightResult:
         return _compute_delete_preflight_result(
-            self._request("GET", f"/admin/compute-resources/{_path_id(resource_id)}/preflight-delete")
+            self._platform_request("GET", f"/admin/compute-resources/{_path_id(resource_id)}/preflight-delete")
         )
 
     def admin_update(self, resource_id: str, *opts: Callable[["ComputeUpdateOptions"], None]) -> ComputeResource:
         return _compute_resource(
-            self._request("PUT", f"/admin/compute-resources/{_path_id(resource_id)}", _compute_update_body(opts))
+            self._platform_request("PUT", f"/admin/compute-resources/{_path_id(resource_id)}", _compute_update_body(opts))
         )
 
     def admin_delete(self, resource_id: str, *opts: Callable[["QueryOptions"], None]) -> None:
-        self._request("DELETE", _with_query(f"/admin/compute-resources/{_path_id(resource_id)}", opts))
+        # Keeps the published None-returning contract; callers needing the ACK
+        # use admin_delete_with_acknowledgement below.
+        self.admin_delete_with_acknowledgement(resource_id, *opts)
+
+    def admin_delete_with_acknowledgement(self, resource_id: str, *opts: Callable[["QueryOptions"], None]) -> ComputeDeleteAcknowledgement:
+        return _compute_delete_acknowledgement(
+            self._platform_request("DELETE", _with_query(f"/admin/compute-resources/{_path_id(resource_id)}", opts))
+        )
 
     def admin_suspend(self, resource_id: str) -> ComputeResource:
         return self._admin_compute_action(resource_id, "suspend")
@@ -10499,7 +10687,7 @@ class ComputeService(WorkspaceScopedService):
         return self._admin_compute_action(resource_id, "retry")
 
     def _admin_compute_action(self, resource_id: str, action: str) -> ComputeResource:
-        return _compute_resource(self._request("POST", f"/admin/compute-resources/{_path_id(resource_id)}/{action}", {}))
+        return _compute_resource(self._platform_request("POST", f"/admin/compute-resources/{_path_id(resource_id)}/{action}", {}))
 
 class DataShareService(WorkspaceScopedService):
     """Route-aligned escape hatch; prefer typed publish and subscription handles for user-facing workflows."""
@@ -10808,6 +10996,7 @@ class TableLookupOptions:
         self.name: Optional[str] = None
         self.database_id: Optional[int] = None
         self.database_name: Optional[str] = None
+        self.include_external_source = False
         self.include_stats: Optional[bool] = None
 
 def with_table_lookup_name(name: str) -> Callable[[TableLookupOptions], None]:
@@ -10833,6 +11022,12 @@ def with_table_lookup_database_name(database_name: str) -> Callable[[TableLookup
 def with_table_lookup_include_stats(include: bool) -> Callable[[TableLookupOptions], None]:
     def apply(options: TableLookupOptions) -> None:
         options.include_stats = include
+
+    return apply
+
+def with_table_lookup_external_source() -> Callable[[TableLookupOptions], None]:
+    def apply(options: TableLookupOptions) -> None:
+        options.include_external_source = True
 
     return apply
 
@@ -11019,6 +11214,9 @@ class ConnectorPreviewOptions:
         self.is_column_name: Optional[bool] = None
         self.row_start: Optional[int] = None
         self.column_name_row: Optional[int] = None
+        self.column_name_row_end: Optional[int] = None
+        self.sheets_only: Optional[bool] = None
+        self.infer_csv_columns = False
         self.csv: Optional[dict[str, Any]] = None
         self.file_type: Optional[int] = None
 
@@ -11052,9 +11250,25 @@ def with_connector_preview_column_name_row(column_name_row: int) -> Callable[[Co
 
     return apply
 
-def with_connector_preview_csv(separator: str, delimiter: str, is_escape: bool) -> Callable[[ConnectorPreviewOptions], None]:
+def with_connector_preview_column_name_row_end(row: int) -> Callable[[ConnectorPreviewOptions], None]:
+    def apply(options: ConnectorPreviewOptions) -> None:
+        options.column_name_row_end = row
+
+    return apply
+
+def with_connector_preview_sheets_only(value: bool) -> Callable[[ConnectorPreviewOptions], None]:
+    def apply(options: ConnectorPreviewOptions) -> None:
+        options.sheets_only = value
+
+    return apply
+
+def with_connector_preview_csv(
+    separator: str, delimiter: str, is_escape: bool, *, infer_csv_columns: bool = False
+) -> Callable[[ConnectorPreviewOptions], None]:
+    """Configure CSV parsing and optionally request full-file new-table type suggestions."""
     def apply(options: ConnectorPreviewOptions) -> None:
         options.csv = {"separator": separator, "delimiter": delimiter, "isEscape": is_escape}
+        options.infer_csv_columns = infer_csv_columns
 
     return apply
 
@@ -13377,6 +13591,10 @@ def with_user_tag(id_: int, value: str) -> Callable[[UpdateUserOptions], None]:
 
 AuditLogOptions = QueryOptions
 
+def with_audit_scope(scope: str) -> Callable[[AuditLogOptions], None]:
+    """Select self (default) or workspace for operation log reads."""
+    return with_query_param("scope", scope)
+
 def with_audit_method(method: str) -> Callable[[AuditLogOptions], None]:
     return with_query_param("method", method)
 
@@ -13439,6 +13657,8 @@ def _table_lookup_body(table_id: int, opts: tuple[Callable[[TableLookupOptions],
         body["database_name"] = options.database_name
     if options.include_stats is not None:
         body["include_stats"] = options.include_stats
+    if options.include_external_source:
+        body["include_external_source"] = True
     return body
 
 def _table_data_body(table_id: int, opts: tuple[Callable[[TableDataOptions], None], ...]) -> dict[str, Any]:
@@ -13529,6 +13749,12 @@ def _connector_preview_body(
         body["rowStart"] = options.row_start
     if options.column_name_row is not None:
         body["columnNameRow"] = options.column_name_row
+    if options.column_name_row_end is not None:
+        body["columnNameRowEnd"] = options.column_name_row_end
+    if options.sheets_only is not None:
+        body["sheets_only"] = options.sheets_only
+    if options.infer_csv_columns:
+        body["infer_csv_columns"] = True
     if options.csv is not None:
         body["csv"] = options.csv
     if options.file_type is not None:
@@ -14126,7 +14352,7 @@ def _compute_update_body(opts: tuple[Callable[[ComputeUpdateOptions], None], ...
         body["platform"] = options.platform
     return body
 
-def _compute_worker_image_selection_body(image: WorkerImageSelection) -> dict[str, str]:
+def _compute_worker_image_selection_body(image: WorkerImageSelection) -> dict[str, Any]:
     worker_type = str(image.worker_type or "").strip()
     kind = str(image.kind or "").strip()
     if worker_type and kind and worker_type != kind:
@@ -14136,6 +14362,8 @@ def _compute_worker_image_selection_body(image: WorkerImageSelection) -> dict[st
         "worker_type": worker_type,
         "image_id": image.image_id,
         "platform": image.platform,
+        **({"pin_tag": image.pin_tag} if image.HasField("pin_tag") else {}),
+        **({"image_digest": image.image_digest} if image.image_digest else {}),
     }
 
 def _compute_spec_body(
@@ -14636,23 +14864,6 @@ def _semantic_model_segment_path(model_id: str, source_id: str, segment_id: str)
 def _provider_endpoint_path(backend_id: str, endpoint_id: str) -> tuple[str, str]:
     return _path_id(backend_id), _path_id(endpoint_id)
 
-def _drawing_search_result(value: Any) -> dict[str, Any]:
-    if not isinstance(value, dict):
-        raise Error("ErrResponseInvalid", "drawing search response must be an object")
-    if "drawings" not in value or "count" not in value or "diagnostics" not in value:
-        raise Error("ErrResponseInvalid", "drawing search response missing required fields")
-    drawings = value["drawings"]
-    count = value["count"]
-    diagnostics = value["diagnostics"]
-    if not isinstance(drawings, list):
-        raise Error("ErrResponseInvalid", "drawing search drawings must be a list")
-    if not isinstance(count, int) or isinstance(count, bool) or count < 0:
-        raise Error("ErrResponseInvalid", "drawing search count must be a non-negative integer")
-    if not isinstance(diagnostics, dict):
-        raise Error("ErrResponseInvalid", "drawing search diagnostics must be an object")
-    return value
-
-
 def _multipart_file_body(boundary: str, field_name: str, filename: str, data: bytes, content_type: str = "application/octet-stream") -> bytes:
     return _multipart_body(boundary, {}, [(field_name, filename, data)], file_content_type=content_type)
 
@@ -14685,33 +14896,40 @@ def _parse_response(raw: bytes, request_id: str = "", *, require_envelope: bool 
     # None retains the existing acknowledgement/raw response contract.
     if not raw:
         if require_envelope or data_nullable is not None:
-            raise Error("ErrResponseInvalid", "product response is missing envelope", request_id=request_id, status=status)
+            raise Error(ERR_RESPONSE_INVALID, "product response is missing envelope", request_id=request_id, status=status)
         return None
     try:
         data = _decode_body(raw)
     except (json.JSONDecodeError, UnicodeDecodeError) as err:
         if require_envelope:
-            raise Error("ErrResponseInvalid", "product response is not a valid envelope", request_id=request_id, status=status) from err
+            raise Error(ERR_RESPONSE_INVALID, "product response is not a valid envelope", request_id=request_id, status=status) from err
         raise
     if not _is_product_envelope(data):
         if require_envelope:
-            raise Error("ErrResponseInvalid", "product response is missing envelope", request_id=request_id, status=status)
+            raise Error(ERR_RESPONSE_INVALID, "product response is missing envelope", request_id=request_id, status=status)
         return data
     code = data.get("code")
+    details = {}
     if require_envelope:
-        valid_code = (isinstance(code, str) and bool(code)) or (isinstance(code, int) and not isinstance(code, bool))
+        details = _response_error_details(data, request_id, status)
+        valid_code = _public_error_code(code) is not None
         if not valid_code or any(key in data and not isinstance(data[key], str) for key in ("msg", "message")):
-            raise Error("ErrResponseInvalid", "product response is not a valid envelope", request_id=request_id, status=status)
-        _response_error_details(data, request_id, status)
+            raise Error(ERR_RESPONSE_INVALID, "product response is not a valid envelope", request_id=request_id, status=status)
     if code not in (None, 0, 200, "0", "200", "OK", ""):
-        raise Error(str(code), data.get("msg") or data.get("message") or "", request_id=request_id, status=status, details=_response_error_details(data, request_id, status), data=data.get("data"))
+        if not require_envelope:
+            details = _response_error_details(data, request_id, status)
+        message = data.get("msg") or data.get("message") or ""
+        public_code = _public_failure_code(code)
+        if public_code is None or not isinstance(message, str) or not message.strip():
+            raise Error(ERR_RESPONSE_INVALID, "product response is not a valid envelope", request_id=request_id, status=status)
+        raise Error(public_code, message, request_id=request_id, status=status, details=details, data=data.get("data"))
     if require_envelope and data_nullable is None and not isinstance(data.get("data"), dict):
-        raise Error("ErrResponseInvalid", "product response envelope missing data", request_id=request_id, status=status)
+        raise Error(ERR_RESPONSE_INVALID, "product response envelope missing data", request_id=request_id, status=status)
 
     if data_nullable is not None and "data" not in data:
-        raise Error("ErrResponseInvalid", "product response envelope missing data", request_id=request_id, status=status)
+        raise Error(ERR_RESPONSE_INVALID, "product response envelope missing data", request_id=request_id, status=status)
     if data_nullable is False and data["data"] is None:
-        raise Error("ErrResponseInvalid", "product response data must not be null", request_id=request_id, status=status)
+        raise Error(ERR_RESPONSE_INVALID, "product response data must not be null", request_id=request_id, status=status)
     return data.get("data")
 
 def _parse_result_response(raw: bytes, request_id: str = "") -> Any:
@@ -14739,6 +14957,25 @@ def _is_product_envelope(data: Any) -> bool:
         return False
     return any(key in data for key in ("data", "msg", "message", "details"))
 
+def _public_error_code(code: Any) -> Optional[str]:
+    if isinstance(code, bool) or not isinstance(code, (str, int, float)):
+        return None
+    if isinstance(code, str):
+        if not code.strip() or code.strip() != code or code in (ERR_RESPONSE_INVALID, ERR_TRANSPORT_UNAVAILABLE, ERR_TIMEOUT, ERR_REQUEST_CANCELLED):
+            return None
+        return code
+    if isinstance(code, float):
+        if not code.is_integer():
+            return None
+        code = int(code)
+    return str(code)
+
+def _public_failure_code(code: Any) -> Optional[str]:
+    public_code = _public_error_code(code)
+    if public_code is None or code in (None, 0, 200, "0", "200", "OK", ""):
+        return None
+    return public_code
+
 def _response_error_details(data: dict[str, Any], request_id: str, status: int = 0) -> dict[str, Any]:
     details = data.get("details")
     if details is None:
@@ -14746,16 +14983,16 @@ def _response_error_details(data: dict[str, Any], request_id: str, status: int =
     if (not isinstance(details, dict)
             or any(not isinstance(key, str) for key in details)
             or any(key in details and not isinstance(details[key], str) for key in ("reason", "domain", "request_id"))):
-        raise Error("ErrResponseInvalid", "product error details are invalid", request_id=request_id, status=status)
+        raise Error(ERR_RESPONSE_INVALID, "product error details are invalid", request_id=request_id, status=status)
     return details
 
 def _read_product_response(response: Any) -> bytes:
     try:
         return response.read()
     except TimeoutError as err:
-        raise Error("ErrTimeout", "request timeout", request_id=_request_id(response.headers), status=response.status) from err
+        raise Error(ERR_TIMEOUT, "request timeout", request_id=_request_id(response.headers), status=response.status) from err
     except (OSError, http.client.IncompleteRead) as err:
-        raise Error("ErrResponseInvalid", "service response could not be read", request_id=_request_id(response.headers), status=response.status) from err
+        raise Error(ERR_RESPONSE_INVALID, "service response could not be read", request_id=_request_id(response.headers), status=response.status) from err
 
 def _open_product_response(request: Any, timeout: float, *, no_redirect: bool = False, opener: Optional[urllib.request.OpenerDirector] = None) -> Any:
     try:
@@ -14771,11 +15008,11 @@ def _open_product_response(request: Any, timeout: float, *, no_redirect: bool = 
     except (urllib.error.URLError, OSError) as err:
         reason = err.reason if isinstance(err, urllib.error.URLError) else err
         if isinstance(reason, TimeoutError):
-            raise Error("ErrTimeout", "request timeout") from err
-        raise Error("ErrTransportUnavailable", "no response was received from the service") from err
+            raise Error(ERR_TIMEOUT, "request timeout") from err
+        raise Error(ERR_TRANSPORT_UNAVAILABLE, "no response was received from the service") from err
 
 def _parse_error(status: int, raw: bytes, request_id: str = "") -> Error:
-    invalid = Error("ErrResponseInvalid", "product error response is invalid", request_id=request_id, status=status)
+    invalid = Error(ERR_RESPONSE_INVALID, "product error response is invalid", request_id=request_id, status=status)
     try:
         data = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -14788,7 +15025,8 @@ def _parse_error(status: int, raw: bytes, request_id: str = "") -> Error:
         valid_id = rpc_id is None or isinstance(rpc_id, str) or type(rpc_id) is int or type(rpc_id) is float and math.isfinite(rpc_id)
         if (data["jsonrpc"] != "2.0" or "id" not in data or not valid_id or "result" in data
                 or not isinstance(rpc_error, dict) or type(rpc_error.get("code")) is not int
-                or not isinstance(rpc_error.get("message"), str) or not rpc_error["message"]):
+                or rpc_error["code"] in (0, 200)
+                or not isinstance(rpc_error.get("message"), str) or not rpc_error["message"].strip()):
             return invalid
         return Error(str(rpc_error["code"]), rpc_error["message"], request_id=request_id, status=status, data=rpc_error.get("data"))
     if "code" not in data and "error_code" not in data and data.get("error") == "policy_denied":
@@ -14809,39 +15047,39 @@ def _parse_error(status: int, raw: bytes, request_id: str = "") -> Error:
         message = nested.get("message")
         owner_request_id = nested.get("request_id", "")
         retryable = nested.get("retryable")
-        if (not (isinstance(code, str) and code or type(code) is int)
-                or not isinstance(message, str) or not message
+        public_code = _public_failure_code(code)
+        if (public_code is None or not isinstance(message, str) or not message.strip()
                 or not isinstance(owner_request_id, str)
                 or ("retryable" in nested and type(retryable) is not bool)):
             return invalid
         details = {"retryable": str(retryable).lower()} if "retryable" in nested else {}
-        return Error(str(code), message, request_id=request_id or owner_request_id, status=status, details=details)
-    if any(key in data and not isinstance(data[key], str) for key in ("msg", "message", "error_code", "error_description")):
-        return invalid
-    if "code" not in data and "error" in data and not isinstance(data["error"], str):
-        return invalid
+        if owner_request_id:
+            details["request_id"] = owner_request_id
+        return Error(public_code, message, request_id=request_id, status=status, details=details)
     try:
         details = _response_error_details(data, request_id, status)
     except Error:
         return invalid
+    if any(key in data and not isinstance(data[key], str) for key in ("msg", "message", "error_code", "error_description")):
+        return invalid
+    if "code" not in data and "error" in data and not isinstance(data["error"], str):
+        return invalid
     # Preserve the two published non-Product error envelopes explicitly.
-    if data.get("error_code"):
-        return Error(data["error_code"], data.get("msg") or data.get("message") or "", request_id=request_id, status=status, details=details, data=data.get("data"))
-    if "code" not in data and data.get("error"):
-        return Error(str(data.get("code") or _status_code(status)), data.get("error_description") or data.get("message") or data["error"], request_id=request_id, status=status, details=details)
+    if data.get("error_code") or "error_code" in data and "code" not in data:
+        public_code = _public_failure_code(data.get("error_code"))
+        message = data.get("msg") or data.get("message") or ""
+        if public_code is None or not message.strip():
+            return invalid
+        return Error(public_code, message, request_id=request_id, status=status, details=details, data=data.get("data"))
     if not _is_product_envelope(data):
         return invalid
     code = data.get("code")
     message = data.get("msg") or data.get("message")
-    if (isinstance(code, bool) or not isinstance(code, (str, int, float))
-            or code in (0, 200, "0", "200", "OK", "")
-            or not isinstance(message, str) or not message):
+    public_code = _public_failure_code(code)
+    if (public_code is None or code in (0, 200, "0", "200", "OK", "")
+            or not isinstance(message, str) or not message.strip()):
         return invalid
-    if isinstance(code, float):
-        if not code.is_integer():
-            return invalid
-        code = int(code)
-    return Error(str(code), message, request_id=request_id, status=status, details=details, data=data.get("data"))
+    return Error(public_code, message, request_id=request_id, status=status, details=details, data=data.get("data"))
 
 
 def _request_id(headers: Any) -> str:
@@ -14850,17 +15088,6 @@ def _request_id(headers: Any) -> str:
     value = headers.get("X-Request-ID")
     return value if isinstance(value, str) else ""
 
-def _status_code(status: int) -> str:
-    if status == 401:
-        return "ErrUnauthorized"
-    if status == 403:
-        return "ErrForbidden"
-    if status == 404:
-        return "ErrNotFound"
-    if status == 409:
-        return "ErrConflict"
-    return f"HTTP{status}"
-
 def _string_list(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
@@ -14868,40 +15095,40 @@ def _string_list(value: Any) -> list[str]:
 
 def _channel_instance_record(value: Any) -> ChannelInstanceRecord:
     if not isinstance(value, dict):
-        raise Error("ErrResponseInvalid", "channel instance response must be an object")
+        raise Error(ERR_RESPONSE_INVALID, "channel instance response must be an object")
     return ChannelInstanceRecord(value)
 
 def _channel_instance_list_result(value: Any) -> ChannelInstanceListResult:
     if not isinstance(value, dict):
-        raise Error("ErrResponseInvalid", "channel instance list response must be an object")
+        raise Error(ERR_RESPONSE_INVALID, "channel instance list response must be an object")
     return ChannelInstanceListResult(value)
 
 def _connector_catalog_result(value: Any) -> ConnectorCatalogResult:
     if not isinstance(value, dict):
-        raise Error("ErrResponseInvalid", "connector catalog response must be an object")
+        raise Error(ERR_RESPONSE_INVALID, "connector catalog response must be an object")
     return ConnectorCatalogResult(value)
 
 def _channel_instance_test_result(value: Any) -> ChannelInstanceTestResult:
     if not isinstance(value, dict):
-        raise Error("ErrResponseInvalid", "channel instance test response must be an object")
+        raise Error(ERR_RESPONSE_INVALID, "channel instance test response must be an object")
     return ChannelInstanceTestResult(value)
 
 def _ingress_verification_result(value: Any) -> IngressVerificationResult:
     if not isinstance(value, dict):
-        raise Error("ErrResponseInvalid", "ingress verification response must be an object")
+        raise Error(ERR_RESPONSE_INVALID, "ingress verification response must be an object")
     probe_keys = {"ok", "status", "last_test_status", "last_tested_at"}
     present = probe_keys & value.keys()
     if len(present) == len(probe_keys):
         return IngressVerificationResult(value, None, _channel_instance_test_result(value))
     if present:
-        raise Error("ErrResponseInvalid", "ingress verification probe response is missing required fields")
+        raise Error(ERR_RESPONSE_INVALID, "ingress verification probe response is missing required fields")
     return IngressVerificationResult(value, _product_message(value, IngressConnection(), "ingress connection data"), None)
 
 def _callback_rule_match(value: Any) -> CallbackRuleMatch:
     if value is None:
         return CallbackRuleMatch()
     if not isinstance(value, dict):
-        raise Error("ErrResponseInvalid", "callback rule match must be an object")
+        raise Error(ERR_RESPONSE_INVALID, "callback rule match must be an object")
     field_equals = value.get("field_equals")
     return CallbackRuleMatch(
         resource_kinds=_string_list(value.get("resource_kinds")),
@@ -14912,17 +15139,17 @@ def _callback_rule_match(value: Any) -> CallbackRuleMatch:
 
 def _callback_rule_record(value: Any) -> CallbackRuleRecord:
     if not isinstance(value, dict):
-        raise Error("ErrResponseInvalid", "callback rule response must be an object")
+        raise Error(ERR_RESPONSE_INVALID, "callback rule response must be an object")
     return CallbackRuleRecord(value)
 
 def _callback_rule_list_result(value: Any) -> CallbackRuleListResult:
     if not isinstance(value, dict):
-        raise Error("ErrResponseInvalid", "callback rule list response must be an object")
+        raise Error(ERR_RESPONSE_INVALID, "callback rule list response must be an object")
     return CallbackRuleListResult(value)
 
 def _callback_rule_delete_result(value: Any) -> CallbackRuleDeleteResult:
     if not isinstance(value, dict):
-        raise Error("ErrResponseInvalid", "callback rule delete response must be an object")
+        raise Error(ERR_RESPONSE_INVALID, "callback rule delete response must be an object")
     return CallbackRuleDeleteResult(value)
 
 def _workspace_list_result(value: Any) -> WorkspaceListResult:
@@ -14933,6 +15160,9 @@ def _workspace_create_result(value: Any) -> WorkspaceCreateResult:
 
 def _workspace_member_invite_result(value: Any) -> WorkspaceMemberInviteResult:
     return _product_message(value, WorkspaceMemberInviteResult(), "workspace member invite data")
+
+def _workspace_member_resolve_result(value: Any) -> WorkspaceMemberResolveResult:
+    return _product_message(value, WorkspaceMemberResolveResult(), "workspace member resolve data")
 
 def _workspace_claim_result(value: Any) -> WorkspaceClaimResult:
     return _product_message(value, WorkspaceClaimResult(), "workspace claim data")
@@ -14993,7 +15223,7 @@ def _compute_resource_worker_list(value: Any) -> list[ComputeResourceWorker]:
     result: list[ComputeResourceWorker] = []
     for index, item in enumerate(value):
         if not isinstance(item, dict):
-            raise Error("ErrResponseInvalid", f"compute resource workers data[{index}] must be an object")
+            raise Error(ERR_RESPONSE_INVALID, f"compute resource workers data[{index}] must be an object")
         result.append(
             ComputeResourceWorker(
                 instance_id=str(item.get("instance_id") or ""),
@@ -15021,10 +15251,10 @@ def _compute_py_deps_limits(value: Any) -> ComputePyDepsLimits:
 
 def _compute_worker_runtime_list(value: Any) -> list[ComputeWorkerRuntime]:
     if not isinstance(value, dict) or set(value) != {"runtimes"}:
-        raise Error("ErrResponseInvalid", "compute worker runtime data must contain only runtimes")
+        raise Error(ERR_RESPONSE_INVALID, "compute worker runtime data must contain only runtimes")
     runtimes = value.get("runtimes")
     if not isinstance(runtimes, list):
-        raise Error("ErrResponseInvalid", "compute worker runtime runtimes must be an array")
+        raise Error(ERR_RESPONSE_INVALID, "compute worker runtime runtimes must be an array")
     result = _product_message(value, ComputeWorkerRuntimeListResult(), "compute worker runtime data")
     decoded = list(result.runtimes)
     for index, runtime in enumerate(decoded):
@@ -15040,9 +15270,9 @@ def _validate_compute_worker_runtime(runtime: ComputeWorkerRuntime, index: int) 
         ("updated_at", runtime.updated_at),
     ):
         if not field_value or field_value != field_value.strip():
-            raise Error("ErrResponseInvalid", f"compute worker runtime runtimes[{index}] has invalid {field_name}")
+            raise Error(ERR_RESPONSE_INVALID, f"compute worker runtime runtimes[{index}] has invalid {field_name}")
     if runtime.desired_replicas < 0 or runtime.current_replicas < 0:
-        raise Error("ErrResponseInvalid", f"compute worker runtime runtimes[{index}] has negative replicas")
+        raise Error(ERR_RESPONSE_INVALID, f"compute worker runtime runtimes[{index}] has negative replicas")
 
 def _admin_compute_resource(value: Any) -> AdminComputeResource:
     return _product_message(value, AdminComputeResource(), "admin compute resource data")
@@ -15069,17 +15299,20 @@ def _compute_resource_spec_management_permission(value: Any) -> ComputeResourceS
 def _worker_image(value: Any) -> WorkerImage:
     image = _product_message(value, WorkerImage(), "worker image data")
     if not image.worker_type or image.worker_type != image.worker_type.strip():
-        raise Error("ErrResponseInvalid", "worker image data has invalid worker_type")
+        raise Error(ERR_RESPONSE_INVALID, "worker image data has invalid worker_type")
     if not image.image_key or image.image_key != image.image_key.strip():
-        raise Error("ErrResponseInvalid", "worker image data has invalid image_key")
+        raise Error(ERR_RESPONSE_INVALID, "worker image data has invalid image_key")
     if not image.type or image.type != image.type.strip() or image.type != image.image_key:
-        raise Error("ErrResponseInvalid", "worker image data type must equal image_key")
+        raise Error(ERR_RESPONSE_INVALID, "worker image data type must equal image_key")
     return image
 
 def _worker_image_list(value: Any) -> list[WorkerImage]:
     if not isinstance(value, list):
         raise Error("ErrDecodeFailed", "worker image list data must be an array")
     return [_worker_image(item) for item in value]
+
+def _compute_delete_acknowledgement(value: Any) -> ComputeDeleteAcknowledgement:
+    return _product_message(value, ComputeDeleteAcknowledgement(), "compute delete acknowledgement data")
 
 def _compute_delete_preflight_result(value: Any) -> ComputeDeletePreflightResult:
     return _product_message(value, ComputeDeletePreflightResult(), "compute delete preflight data")
@@ -15192,7 +15425,7 @@ def _db_source_schema_result(value: Any) -> DBSourceSchemaResult:
 
 def _structured_object(value: Any, label: str) -> dict[str, Any]:
     if not isinstance(value, dict):
-        raise Error("ErrResponseInvalid", f"{label} must be an object")
+        raise Error(ERR_RESPONSE_INVALID, f"{label} must be an object")
     return value
 
 def _structured_source_list_result(value: Any) -> StructuredSourceListResult:
@@ -15360,7 +15593,7 @@ def _workflow_delete_envelope(value: Any) -> WorkflowDeleteEnvelope:
 
 def _workflow_template_list(value: Any) -> WorkflowTemplateList:
     if not isinstance(value, list):
-        raise Error("ErrResponseInvalid", "workflow template list data must be a list")
+        raise Error(ERR_RESPONSE_INVALID, "workflow template list data must be a list")
     out = WorkflowTemplateList()
     for item in value:
         out.templates.append(_workflow_template(item))
@@ -15662,11 +15895,11 @@ def _agent_a2a_result(value: Any) -> AgentA2AResult:
 
 def _product_message(value: Any, message: Message, label: str) -> Any:
     if not isinstance(value, dict):
-        raise Error("ErrResponseInvalid", f"{label} must be an object")
+        raise Error(ERR_RESPONSE_INVALID, f"{label} must be an object")
     try:
         json_format.ParseDict(value, message, ignore_unknown_fields=False)
     except (json_format.ParseError, TypeError, ValueError) as err:
-        raise Error("ErrResponseInvalid", f"{label} invalid: {err}") from err
+        raise Error(ERR_RESPONSE_INVALID, f"{label} invalid: {err}") from err
     return message
 
 def _dashboard_request_body(request: Any) -> dict[str, Any]:

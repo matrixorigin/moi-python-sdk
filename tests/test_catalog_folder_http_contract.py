@@ -11,10 +11,21 @@ from loopback_http import loopback_proxy_environment
 
 
 class CatalogFolderHTTPContractTest(unittest.TestCase):
+    def test_file_model_url_ttl_request(self):
+        self.enterContext(loopback_proxy_environment())
+        for ttl in (None, "7d", "2d6h"):
+            self._run_scenario({
+                "operation": "workspace-file-model-url",
+                "input": {"file_id": "file-1", "ttl": ttl},
+                "method": "POST", "path": "/newmoi/workspaces/workspace-1/files/file-1/model-url",
+                "request": None if ttl is None else {"ttl": ttl}, "status": 200,
+                "response": {"code": 0, "data": {"url": "https://example.test/file", "expires_at": "2026-01-01T00:00:00Z"}},
+            })
+
     def test_shared_http_contracts(self):
         self.enterContext(loopback_proxy_environment())
         for fixture_name in ("catalog_folder_http_contract.json", "catalog_info_http_contract.json", "catalog_data_asset_http_contract.json", "catalog_table_http_contract.json", "catalog_file_http_contract.json", "catalog_core_http_contract.json"):
-            fixture = Path(__file__).resolve().parents[2] / "go-sdk" / "testdata" / fixture_name
+            fixture = Path(__file__).resolve().parents[1] / "testdata" / fixture_name
             for scenario in json.loads(fixture.read_text(encoding="utf-8")):
                 with self.subTest(scenario=scenario["name"]):
                     self._run_scenario(scenario)
@@ -237,7 +248,7 @@ class CatalogFolderHTTPContractTest(unittest.TestCase):
                 options.extend(sdk.with_query_values("filter_file_ext", value) for value in input_value["extensions"])
                 return service.list_workspace_files(*options)
             if operation == "workspace-file-model-url":
-                return service.workspace_file_model_url(input_value["file_id"])
+                return service.workspace_file_model_url(input_value["file_id"], ttl=input_value.get("ttl"))
             self.fail(f"unknown operation {operation}")
 
         result = None

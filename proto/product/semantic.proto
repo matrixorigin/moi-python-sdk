@@ -319,18 +319,35 @@ message SemanticModelSourceGovernanceResult {
 message SemanticModelImportEntry {string domain = 1; string kind = 2; string key = 3; repeated string tables = 4; google.protobuf.Value spec = 5;}
 message SemanticModelImportRequest {string name = 1; string description = 2; google.protobuf.Value tables = 3; google.protobuf.Value files = 4; repeated SemanticModelImportEntry entries = 5;}
 
-// Runtime knowledge operations use the current sandbox task identity. Existing
-// semantic-model management requests and responses retain their contracts.
-message KnowledgeFindFilesRequest { string request_id=1; string query=2; int32 top_k=3; }
+// Product knowledge retrieval takes an explicit set of knowledge bases.
+// Follow-up reads can use the canonical source or evidence locator.
+message KnowledgeFindFilesRequest { string request_id=1; string query=2; int32 top_k=3; repeated int64 knowledge_base_ids=4; }
 // source_page enumerates enabled text passages of one bound source without
 // semantic ranking. It is mutually exclusive with the ordinary search fields.
 message KnowledgeSourcePage { int64 semantic_model_id=1; string file_id=2; string cursor=3; int32 page_size=4; }
 // fulltext_only skips embedding and vector candidates. Matching follows the
 // existing full-text index tokenizer; no hits do not prove corpus-wide absence.
-message KnowledgeSearchRequest { string request_id=1; repeated string keywords=2; repeated string file_ids=3; string volume_id=4; int32 max_hits=5; int32 max_rows=6; int32 before=7; int32 after=8; KnowledgeSourcePage source_page=9; bool fulltext_only=10; }
+message KnowledgeSearchRequest {
+  string request_id=1;
+  repeated string keywords=2;
+  repeated string file_ids=3;
+  string volume_id=4;
+  int32 max_hits=5;
+  int32 max_rows=6;
+  int32 before=7;
+  int32 after=8;
+  KnowledgeSourcePage source_page=9;
+  bool fulltext_only=10;
+  // Restricts file_ids to a knowledge base in the current task scope.
+  int64 semantic_model_id=11;
+  repeated int64 knowledge_base_ids=12;
+  // Select one current file by name within the requested knowledge bases.
+  // Mutually exclusive with file_ids, semantic_model_id, volume_id and source_page.
+  optional string source_name=13;
+}
 message KnowledgeReadDocumentRequest { string request_id=1; string markdown_file_id=2; int32 cursor=3; int32 limit_chars=4; }
 message KnowledgeSearchDocumentRequest { string request_id=1; string markdown_file_id=2; string query=3; int32 max_matches=4; int32 context_chars=5; }
-message KnowledgeSearchImagesRequest { string request_id=1; string query_text=2; string query_visual_file_id=3; string ranking_profile=4; int32 top_k=5; }
+message KnowledgeSearchImagesRequest { string request_id=1; string query_text=2; string query_visual_file_id=3; string ranking_profile=4; int32 top_k=5; repeated int64 knowledge_base_ids=6; }
 message KnowledgeReadEvidenceRequest {
   string request_id=1;
   string artifact_id=2;
@@ -355,8 +372,8 @@ message KnowledgeLocalEvidenceRead {
   optional int64 semantic_model_id=4;
   string local_content_sha256=5;
 }
-message KnowledgeDescribeTablesRequest { string request_id=1; repeated string table_names=2; int32 include_samples=3; int32 max_ddl_chars=4; repeated string keywords=5; }
-message KnowledgeQueryRequest { string request_id=1; string sql=2; int32 max_rows=3; repeated string semantic_claims=4; }
+message KnowledgeDescribeTablesRequest { string request_id=1; repeated string table_names=2; int32 include_samples=3; int32 max_ddl_chars=4; repeated string keywords=5; repeated int64 knowledge_base_ids=6; }
+message KnowledgeQueryRequest { string request_id=1; string sql=2; int32 max_rows=3; repeated string semantic_claims=4; repeated int64 knowledge_base_ids=5; }
 message KnowledgeCiteRequest {
   string request_id=1;
   repeated google.protobuf.Struct sources=2;
@@ -367,3 +384,24 @@ message KnowledgeCiteRequest {
 // output and artifact data retain the domain's existing extensible evidence
 // documents; clients must preserve source identities and Unicode content.
 message KnowledgeRuntimeResult { string call_id=1; google.protobuf.Struct output=2; repeated google.protobuf.Struct artifacts=3; google.protobuf.Struct metadata=4; bool failed=5; }
+
+message KnowledgeEmbeddingSetting {
+  string model = 1;
+  int32 dimension = 2;
+  string backend_id = 3 [json_name = "backend_id"];
+}
+
+message KnowledgeEmbeddingSettings {
+  KnowledgeEmbeddingSetting text = 1;
+  KnowledgeEmbeddingSetting image = 2;
+}
+
+message KnowledgeEmbeddingUpdateRequest {
+  KnowledgeEmbeddingSetting text = 1;
+  KnowledgeEmbeddingSetting image = 2;
+  string request_id = 3 [json_name = "request_id"];
+}
+
+message KnowledgeEmbeddingUpdateResult {
+  string execution_id = 1 [json_name = "execution_id"];
+}

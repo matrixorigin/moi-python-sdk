@@ -136,6 +136,74 @@ class RuntimeGatewayContractTest(unittest.TestCase):
         self.assertEqual(requests[3][2], {"jsonrpc": "2.0", "id": "rpc-1", "method": "tools/list", "params": {"cursor": "next"}})
         self.assertEqual(requests[4][2], {"model": "model-1", "messages": [{"role": "user", "content": "hello"}], "stream": True})
 
+    def test_workspace_gateway_uses_product_identity(self):
+        requests = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def respond(self, status, response=None):
+                self.send_response(status)
+                if response is not None:
+                    self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                if response is not None:
+                    self.wfile.write(json.dumps(response).encode())
+
+            def record(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                requests.append((self.path, self.headers.get("X-API-Key"), self.headers.get("X-Workspace-ID"),
+                                 self.headers.get("X-MOI-Runtime-Authorization"), self.headers.get("X-MOI-Executor-Operation")))
+                return json.loads(body) if body else {}
+
+            def do_GET(self):
+                self.record()
+                self.respond(200, {"code": "OK", "data": {"models": [{"model": "model-1"}]}})
+
+            def do_POST(self):
+                body = self.record()
+                if self.path == "/newmoi/workspaces/workspace-1/llm/chat/completions":
+                    self.respond(200, {"model": body["model"], "choices": []})
+                elif self.path == "/newmoi/workspaces/workspace-1/published-mcp":
+                    if body["method"].startswith("notifications/"):
+                        self.respond(202)
+                    else:
+                        self.respond(200, {"jsonrpc": "2.0", "id": body["id"], "result": {"tools": []}})
+                elif self.path == "/api/v1/runtime-executors/authorize":
+                    self.respond(204)
+                else:
+                    self.respond(404)
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        endpoint = f"http://127.0.0.1:{server.server_port}/newmoi"
+        client = sdk.Client(endpoint, sdk.with_api_key("user-key"))
+        gateway = client.runtime_gateway().for_workspace("workspace-1")
+        resolved = gateway.resolve_model(sdk.RuntimeModelResolveRequest(model="model-1"))
+        self.assertEqual(resolved.invoke.url, endpoint + "/workspaces/workspace-1/llm/chat/completions")
+        stream = gateway.invoke_model({"model": resolved.model, "messages": []})
+        try:
+            self.assertEqual(json.loads(stream.read())["model"], "model-1")
+        finally:
+            stream.close()
+        rpc = sdk.RuntimeRPCRequest(jsonrpc="2.0", method="tools/list")
+        rpc.id.string_value = "rpc-1"
+        self.assertIn("tools", gateway.mcp(rpc).result.fields)
+        self.assertIsNone(gateway.mcp(sdk.RuntimeRPCRequest(jsonrpc="2.0", method="notifications/cancelled")))
+        self.assertIsNone(gateway.authorize_executor(sdk.RuntimeExecutorAuthorizationRequest(task_id="task-1")))
+        self.assertEqual(requests, [
+            ("/newmoi/models?type=chat", "user-key", "workspace-1", None, None),
+            ("/newmoi/workspaces/workspace-1/llm/chat/completions", "user-key", "workspace-1", None, None),
+            ("/newmoi/workspaces/workspace-1/published-mcp", "user-key", "workspace-1", None, None),
+            ("/newmoi/workspaces/workspace-1/published-mcp", "user-key", "workspace-1", None, None),
+            ("/api/v1/runtime-executors/authorize", "user-key", "workspace-1", None, "check-product-executor-access"),
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()

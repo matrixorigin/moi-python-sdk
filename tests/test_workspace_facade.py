@@ -174,7 +174,6 @@ class _Handler(BaseHTTPRequestHandler):
     requests = []
     catalog_created = False
     database_created = False
-    drawing_search_data = _UNSET
 
     def log_message(self, format, *args):
         return
@@ -829,12 +828,6 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/newmoi/semantic-models/101/validate":
             self._json({"code": "OK", "msg": "OK", "data": {"valid": True}})
-            return
-        if self.path == "/newmoi/drawings/search":
-            data = self.__class__.drawing_search_data
-            if data is _UNSET:
-                data = {"drawings": [], "count": 0, "diagnostics": {}}
-            self._json({"code": "OK", "msg": "OK", "data": data})
             return
         if self.path == "/newmoi/catalog/list":
             catalogs = [{"id": 10, "name": "orders", "display_name": "Orders", "description": "Lake catalog", "display_description": "Catalog shown in the workspace", "allowed_actions": ["catalog.update_catalog"]}] if self.__class__.catalog_created else []
@@ -1769,7 +1762,6 @@ class WorkspaceFacadeTest(unittest.TestCase):
         _Handler.requests = []
         _Handler.catalog_created = False
         _Handler.database_created = False
-        _Handler.drawing_search_data = _UNSET
         self.server = HTTPServer(("127.0.0.1", 0), _Handler)
         self.thread = threading.Thread(target=self.server.serve_forever)
         self.thread.start()
@@ -2040,7 +2032,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
             ("POST", "/newmoi/catalog/list", "ws-created", {}),
             ("POST", "/newmoi/catalog/database/list", "ws-created", {"id": 10}),
             ("POST", "/newmoi/catalog/database/create", "ws-created", {"catalog_id": 10, "name": "raw"}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/file/upload", "ws-created", {"filename": "orders.csv", "data": "id,name\n1,alice\n"}),
             ("POST", "/newmoi/catalog/file/create", "ws-created", {"volume_id": 30, "file_ids": ["file-1"]}),
             ("POST", "/newmoi/catalog/file/upload", "ws-created", {"filename": local_name, "data": "id,name\n2,bob\n"}),
@@ -2061,33 +2053,33 @@ class WorkspaceFacadeTest(unittest.TestCase):
             ("POST", "/newmoi/catalog/file/preview_stream", "ws-created", {"volume_id": "30", "file_id": "file-1"}),
             ("POST", "/newmoi/catalog/list", "ws-created", {}),
             ("POST", "/newmoi/catalog/database/list", "ws-created", {"id": 10}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/file/upload", "ws-created", {"filename": "named.csv", "data": "id,name\n3,carol\n"}),
             ("POST", "/newmoi/catalog/file/create", "ws-created", {"volume_id": 30, "file_ids": ["file-1"]}),
             ("POST", "/newmoi/catalog/list", "ws-created", {}),
             ("POST", "/newmoi/catalog/database/list", "ws-created", {"id": 10}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/file/upload", "ws-created", {"filename": local_name, "data": "id,name\n2,bob\n"}),
             ("POST", "/newmoi/catalog/file/create", "ws-created", {"volume_id": 30, "file_ids": ["file-1"]}),
             ("POST", "/newmoi/catalog/list", "ws-created", {}),
             ("POST", "/newmoi/catalog/database/list", "ws-created", {"id": 10}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/file/upload", "ws-created", {"filename": "preview.csv", "data": "id,name\n4,dana\n"}),
             ("POST", "/newmoi/catalog/file/create", "ws-created", {"volume_id": 30, "file_ids": ["file-1"]}),
             ("POST", "/newmoi/catalog/file/preview_stream", "ws-created", {"volume_id": "30", "file_id": "file-1"}),
             ("POST", "/newmoi/catalog/list", "ws-created", {}),
             ("POST", "/newmoi/catalog/database/list", "ws-created", {"id": 10}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/file/upload", "ws-created", {"filename": local_name, "data": "id,name\n2,bob\n"}),
             ("POST", "/newmoi/catalog/file/create", "ws-created", {"volume_id": 30, "file_ids": ["file-1"]}),
             ("POST", "/newmoi/catalog/file/preview_stream", "ws-created", {"volume_id": "30", "file_id": "file-1"}),
             ("POST", "/newmoi/catalog/list", "ws-created", {}),
             ("POST", "/newmoi/catalog/database/list", "ws-created", {"id": 10}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/volume/full_path", "ws-created", {"id": 30}),
             ("POST", "/newmoi/catalog/list", "ws-created", {}),
             ("POST", "/newmoi/catalog/database/list", "ws-created", {"id": 10}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/volume/full_path", "ws-created", {"id": 30}),
             ("POST", "/newmoi/catalog/update", "ws-created", {"id": 10, "name": "orders-renamed", "description": "renamed catalog"}),
             ("POST", "/newmoi/catalog/database/update", "ws-created", {"id": 20, "description": "renamed database"}),
@@ -2104,7 +2096,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
         direct_volume = database.prepare_volume("landing")
         self.assertEqual(direct_volume.id, 30)
         self.assertEqual(direct_volume.name, "landing")
-        self.assertEqual(_Handler.requests[-1], ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}))
+        self.assertEqual(_Handler.requests[-1], ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}))
 
     def test_workspace_member_handle_scopes_requests(self):
         client = sdk.Client(f"http://127.0.0.1:{self.server.server_port}/newmoi", sdk.with_api_key("user-key"))
@@ -2333,9 +2325,9 @@ class WorkspaceFacadeTest(unittest.TestCase):
         expected = [
             ("POST", "/newmoi/catalog/list", "ws-created", {}),
             ("POST", "/newmoi/catalog/database/list", "ws-created", {"id": 10}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
-            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
+            ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/volume/full_path", "ws-created", {"id": 30}),
             ("POST", "/newmoi/catalog/table/full_path", "ws-created", {"id": 31}),
         ]
@@ -2350,7 +2342,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
         self.assertEqual(tree.tree[0].display_name, "Orders")
         self.assertEqual(tree.tree[0].node_list[0].id.string_value, "20")
         self.assertEqual(tree.tree[0].node_list[0].display_description, "User database leaf")
-        self.assertEqual(_Handler.requests[-1], ("POST", "/newmoi/catalog/tree", "ws-created", {}))
+        self.assertEqual(_Handler.requests[-1], ("POST", "/newmoi/catalog/tree", "ws-created", {"include_relation_type": True}))
 
     def test_catalog_system_tree_uses_name_key_nodes(self):
         client = sdk.Client(f"http://127.0.0.1:{self.server.server_port}/newmoi", sdk.with_api_key("user-key"))
@@ -2401,7 +2393,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
                     "POST",
                     "/newmoi/catalog/table/info",
                     "ws-created",
-                    {"name": "tables", "database_name": "system"},
+                    {"name": "tables", "database_name": "system", "include_relation_type": True},
                 ),
                 (
                     "POST",
@@ -2477,7 +2469,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
             ),
             ("POST", "/newmoi/catalog/table/exist", "ws-created", {"database_id": 20, "name": "orders"}),
             ("POST", "/newmoi/catalog/table/overview", "ws-created", {"id": 20}),
-            ("POST", "/newmoi/catalog/table/info", "ws-created", {"id": 31}),
+            ("POST", "/newmoi/catalog/table/info", "ws-created", {"id": 31, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/table/data", "ws-created", {"id": 31, "page": 2, "page_size": 50}),
             ("POST", "/newmoi/catalog/table/preview", "ws-created", {"id": 31, "preview_lines": 25}),
             ("POST", "/newmoi/catalog/table/full_path", "ws-created", {"id": 31}),
@@ -3635,42 +3627,6 @@ class WorkspaceFacadeTest(unittest.TestCase):
             [("POST", "/newmoi/semantic-models/101/sources/existence", "ws-created", {"file_ids": ["file-1", "file-2"], "table_ids": [10, 20]})],
         )
 
-    def test_knowledge_search_drawings_uses_multipart_without_file_id(self):
-        client = sdk.Client(f"http://127.0.0.1:{self.server.server_port}/newmoi", sdk.with_api_key("user-key"))
-        result = client.knowledge("ws-created").search_drawings(
-            42, query="bolt", query_image_bytes=b"png-bytes", query_image_filename="q.png", top_k=3
-        )
-        self.assertEqual(result.get("count"), 0)
-        self.assertEqual(result.get("drawings"), [])
-        self.assertEqual(result.get("diagnostics"), {})
-        method, path, workspace, body = _Handler.requests[0]
-        self.assertEqual(method, "POST")
-        self.assertEqual(path, "/newmoi/drawings/search")
-        self.assertEqual(workspace, "ws-created")
-        self.assertNotIn("query_image_file_id", str(body))
-
-    def test_knowledge_search_drawings_rejects_invalid_response_payloads(self):
-        client = sdk.Client(f"http://127.0.0.1:{self.server.server_port}/newmoi", sdk.with_api_key("user-key"))
-        knowledge = client.knowledge("ws-created")
-        invalid_payloads = (
-            None,
-            [],
-            "bad",
-            {"count": 0, "diagnostics": {}},
-            {"drawings": [], "diagnostics": {}},
-            {"drawings": [], "count": 0},
-            {"drawings": {}, "count": 0, "diagnostics": {}},
-            {"drawings": [], "count": -1, "diagnostics": {}},
-            {"drawings": [], "count": True, "diagnostics": {}},
-            {"drawings": [], "count": 0, "diagnostics": []},
-        )
-        for payload in invalid_payloads:
-            with self.subTest(payload=payload):
-                _Handler.drawing_search_data = payload
-                with self.assertRaises(sdk.Error) as err:
-                    knowledge.search_drawings(42, query="bolt")
-                self.assertEqual(err.exception.code, "ErrResponseInvalid")
-
     def test_knowledge_local_file_uploads_use_multipart_routes(self):
         client = sdk.Client(f"http://127.0.0.1:{self.server.server_port}/newmoi", sdk.with_api_key("user-key"))
         knowledge = client.knowledge("ws-created")
@@ -4513,9 +4469,9 @@ class WorkspaceFacadeTest(unittest.TestCase):
         )
         self.assertEqual(
             sdk_client._compute_worker_image_selection_body(
-                sdk.WorkerImageSelection(worker_type="document-worker", image_id="gpu-v2:v1", platform="linux/amd64")
+                sdk.WorkerImageSelection(worker_type="document-worker", image_id="gpu-v2:v1", platform="linux/amd64", pin_tag=True)
             ),
-            {"worker_type": "document-worker", "image_id": "gpu-v2:v1", "platform": "linux/amd64"},
+            {"worker_type": "document-worker", "image_id": "gpu-v2:v1", "platform": "linux/amd64", "pin_tag": True},
         )
         with self.assertRaises(sdk.Error) as conflict:
             sdk_client._compute_worker_image_selection_body(
@@ -4595,6 +4551,185 @@ class WorkspaceFacadeTest(unittest.TestCase):
             _Handler.requests,
             [("GET", "/newmoi/admin/compute-resources?limit=50&offset=0", "ws-created", None)],
         )
+
+    def test_compute_platform_operations_allow_empty_workspace(self):
+        requests = []
+        spec = {
+            "id": "spec-1",
+            "kind": "task",
+            "family": "standard",
+            "family_name": "Standard",
+            "family_name_en": "Standard",
+            "cpu_milli": 2000,
+            "memory_mib": 8192,
+        }
+        resource = _compute_resource_payload()
+
+        class PlatformHandler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                return
+
+            def _record(self):
+                requests.append((self.command, self.path, self.headers.get("X-Workspace-ID")))
+
+            def _data(self):
+                path = self.path.split("?", 1)[0]
+                if path == "/newmoi/compute-resource-specs":
+                    return [spec] if self.command == "GET" else spec
+                if path == "/newmoi/compute-resource-specs/management-permission":
+                    return {"can_manage_specs": True}
+                if path.startswith("/newmoi/compute-resource-specs/"):
+                    return spec
+                if path == "/newmoi/admin/compute-resources":
+                    return {"items": [resource], "total": 1, "limit": 0, "offset": 0}
+                if path.endswith("/preflight-delete"):
+                    return {"active_tasks": 0, "active_task_ids": [], "bound_workflows": 0, "bound_workflow_details": []}
+                if path.endswith("/runtime"):
+                    return {"runtimes": [{
+                        "compute_resource_id": "compute-1",
+                        "worker_type": "python-worker",
+                        "status": "ACTIVE",
+                        "desired_replicas": 1,
+                        "current_replicas": 1,
+                        "created_at": "2026-08-11T10:30:00Z",
+                        "updated_at": "2026-08-11T10:32:08Z",
+                    }]}
+                if path == "/newmoi/admin/compute-resources/compute-1" and self.command == "DELETE":
+                    return {"resource_id": "compute-1", "status": "TERMINATING"}
+                return resource
+
+            def _respond(self):
+                self._record()
+                body = json.dumps({"code": "OK", "msg": "OK", "data": self._data()}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            do_GET = _respond
+            do_POST = _respond
+            do_PUT = _respond
+            do_PATCH = _respond
+            do_DELETE = _respond
+
+        server = HTTPServer(("127.0.0.1", 0), PlatformHandler)
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            client = sdk.Client(f"http://127.0.0.1:{server.server_port}/newmoi", sdk.with_api_key("genesis-admin-token"))
+            compute = client.compute("")
+
+            self.assertEqual(compute.specs()[0].id, "spec-1")
+            self.assertEqual(compute.specs_result().status, 200)
+            self.assertTrue(compute.spec_management_permission().can_manage_specs)
+            self.assertEqual(compute.spec_management_permission_result().status, 200)
+            self.assertEqual(compute.create_spec("spec-1", "task", "standard", "Standard", "Standard", 2000, 8192).id, "spec-1")
+            self.assertEqual(compute.create_spec_raw({"id": "spec-1"})["id"], "spec-1")
+            self.assertEqual(compute.create_spec_result({"id": "spec-1"}).status, 200)
+            self.assertEqual(compute.update_spec("spec-1", sdk.with_compute_spec_update_cpu_milli(4000)).id, "spec-1")
+            self.assertEqual(compute.update_spec_raw("spec-1", {"cpu_milli": 4000})["id"], "spec-1")
+            self.assertEqual(compute.update_spec_result("spec-1", {"cpu_milli": 4000}).status, 200)
+            self.assertEqual(compute.set_spec_enabled("spec-1", False).id, "spec-1")
+            self.assertEqual(compute.set_spec_enabled_result("spec-1", False).status, 200)
+            self.assertEqual(compute.admin_list().items[0].id, "compute-1")
+            self.assertEqual(compute.admin_preflight_delete("compute-1").bound_workflows, 0)
+            self.assertEqual(compute.admin_update("compute-1", sdk.with_compute_update_description("etl")).id, "compute-1")
+            self.assertEqual(compute.admin_runtime("compute-1")[0].worker_type, "python-worker")
+            self.assertEqual(compute.admin_suspend("compute-1").id, "compute-1")
+            self.assertEqual(compute.admin_resume("compute-1").id, "compute-1")
+            acknowledgement = compute.admin_delete_with_acknowledgement("compute-1")
+            self.assertEqual(acknowledgement.resource_id, "compute-1")
+            self.assertEqual(acknowledgement.status, "TERMINATING")
+
+            self.assertEqual(
+                requests,
+                [
+                    ("GET", "/newmoi/compute-resource-specs", None),
+                    ("GET", "/newmoi/compute-resource-specs", None),
+                    ("GET", "/newmoi/compute-resource-specs/management-permission", None),
+                    ("GET", "/newmoi/compute-resource-specs/management-permission", None),
+                    ("POST", "/newmoi/compute-resource-specs", None),
+                    ("POST", "/newmoi/compute-resource-specs", None),
+                    ("POST", "/newmoi/compute-resource-specs", None),
+                    ("PUT", "/newmoi/compute-resource-specs/spec-1", None),
+                    ("PUT", "/newmoi/compute-resource-specs/spec-1", None),
+                    ("PUT", "/newmoi/compute-resource-specs/spec-1", None),
+                    ("PATCH", "/newmoi/compute-resource-specs/spec-1/enabled", None),
+                    ("PATCH", "/newmoi/compute-resource-specs/spec-1/enabled", None),
+                    ("GET", "/newmoi/admin/compute-resources", None),
+                    ("GET", "/newmoi/admin/compute-resources/compute-1/preflight-delete", None),
+                    ("PUT", "/newmoi/admin/compute-resources/compute-1", None),
+                    ("GET", "/newmoi/admin/compute-resources/compute-1/runtime", None),
+                    ("POST", "/newmoi/admin/compute-resources/compute-1/suspend", None),
+                    ("POST", "/newmoi/admin/compute-resources/compute-1/resume", None),
+                    ("DELETE", "/newmoi/admin/compute-resources/compute-1", None),
+                ],
+            )
+        finally:
+            server.shutdown()
+            thread.join()
+            server.server_close()
+
+    def test_compute_workspace_operations_reject_empty_workspace(self):
+        requests = []
+
+        class NoRequestHandler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                return
+
+            def _respond(self):
+                requests.append((self.command, self.path))
+                self.send_error(500)
+
+            do_GET = _respond
+            do_POST = _respond
+            do_PUT = _respond
+            do_PATCH = _respond
+            do_DELETE = _respond
+
+        server = HTTPServer(("127.0.0.1", 0), NoRequestHandler)
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            client = sdk.Client(f"http://127.0.0.1:{server.server_port}/newmoi", sdk.with_api_key("user-key"))
+            compute = client.compute("")
+            calls = {
+                "list": lambda: compute.list(),
+                "create": lambda: compute.create("go-worker", "spec-1", 2, 8),
+                "create_result": lambda: compute.create_result("go-worker", "task", "spec-1", 2, 8),
+                "worker_images": lambda: compute.worker_images(),
+                "runtime": lambda: compute.runtime("compute-1"),
+                "workers": lambda: compute.workers("compute-1"),
+                "py_deps_limits": lambda: compute.py_deps_limits(),
+                "get": lambda: compute.get("compute-1"),
+                "update": lambda: compute.update("compute-1", sdk.with_compute_update_description("etl")),
+                "adopt_legacy_ownership": lambda: compute.adopt_legacy_ownership("compute-1"),
+                "preflight_delete": lambda: compute.preflight_delete("compute-1"),
+                "delete": lambda: compute.delete("compute-1"),
+                "suspend": lambda: compute.suspend("compute-1"),
+                "resume": lambda: compute.resume("compute-1"),
+                "retry": lambda: compute.retry("compute-1"),
+            }
+            for name, call in calls.items():
+                with self.assertRaises(sdk.Error, msg=name) as failure:
+                    call()
+                self.assertEqual(failure.exception.code, "ErrWorkspaceRequired", name)
+            self.assertEqual(requests, [])
+
+            for scoped in (
+                lambda: client.catalog(""),
+                lambda: client.workflows(""),
+                lambda: client.knowledge(""),
+                lambda: client.data_share(""),
+            ):
+                with self.assertRaises(sdk.Error) as failure:
+                    scoped()
+                self.assertEqual(failure.exception.code, "ErrWorkspaceRequired")
+        finally:
+            server.shutdown()
+            thread.join()
+            server.server_close()
 
     def test_compute_create_result_preserves_current_backend_contract(self):
         client = sdk.Client(f"http://127.0.0.1:{self.server.server_port}/newmoi", sdk.with_api_key("user-key"))

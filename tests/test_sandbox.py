@@ -49,6 +49,19 @@ class SandboxContractTest(unittest.TestCase):
                 self.assertEqual(result.HasField("update_available"), value is not None)
                 self.assertEqual(result.update_available, bool(value))
 
+    def test_start_and_stop_use_lifecycle_routes(self):
+        service = sdk.Client("http://localhost/newmoi", sdk.with_api_key("key")).sandboxes("workspace")
+        with patch.object(service, "_request", return_value={"id": "sandbox", "phase": "starting", "lifecycle_available": True}) as transport:
+            result = service.start("sandbox")
+            transport.assert_called_once_with("POST", "/agent-sandboxes/sandbox/start")
+            self.assertEqual(result.phase, "starting")
+            self.assertTrue(result.lifecycle_available)
+        with patch.object(service, "_request", return_value={"id": "sandbox", "phase": "stopping", "lifecycle_available": True}) as transport:
+            result = service.stop("sandbox")
+            transport.assert_called_once_with("POST", "/agent-sandboxes/sandbox/stop")
+            self.assertEqual(result.phase, "stopping")
+            self.assertTrue(result.lifecycle_available)
+
     def test_list_rejects_internal_field_or_wrong_shape(self):
         service = sdk.Client("http://localhost/newmoi", sdk.with_api_key("key")).sandboxes("workspace")
         for data in ([{"id": "sandbox", "token_jti": "private"}], {"sandboxes": []}):

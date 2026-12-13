@@ -15,8 +15,8 @@ The parameters are supplied by python-worker:
 
 - `workspace_id`: execution workspace.
 - `sdk`: the original Product SDK client (`moi_product_sdk.Client`). The Worker
-  configures its endpoint and execution assignment; the operator does not create
-  or authenticate a client.
+  configures it with the executing user's API key and Role; the operator does
+  not create or authenticate a client.
 - `input`: the JSON object described by your operator input schema.
 
 Return a JSON object conforming to your output schema. Product SDK results use
@@ -63,28 +63,26 @@ File body download returns a stream; decode its bytes as UTF-8 for text. Uploadi
 private bytes creates a staging placement. `create_file` attaches the returned
 file to the target volume; it does not move or delete the staging placement.
 
-The client carries only the current technical execution assignment. MOI verifies
-that assignment is still live, restores the persisted principal and frozen Role,
-and applies the ordinary generated Service authorization boundary to every call.
-Cross-workspace calls, expired assignments and caller-supplied user/Role headers
-are rejected by MOI. SDK method availability does not grant permission to a resource.
+The client uses the executing user's API key and the Role recorded for the run.
+MOI authenticates and authorizes each call through the ordinary Product API.
+SDK method availability does not grant permission to a resource.
 
 ## Test channels and SDK availability
 
 - `run_custom_operator_test` (and the frontend "test run" button): executes
-  `main.py` on python-worker with the original Product SDK and a live execution
-  assignment. SDK calls use the same Product API as standalone clients. Use live
+  `main.py` on python-worker with the original Product SDK and the caller's
+  credentials. SDK calls use the same Product API as standalone clients. Use live
   resource ids or the workflow fixture.
 - `test_workflow` (whole-workflow candidate test): executes frozen operator source
-  with the same original Product SDK and live technical execution assignment.
+  with the same original Product SDK and the caller's credentials.
   Native MOI persists the candidate execution before Worker dispatch. SDK calls
-  keep the ordinary assignment validation and generated Service authorization.
+  use the ordinary Product API and generated Service authorization.
   Use isolated fixture resources for Catalog writes.
 - Published workflow runs: same original Product SDK client as
   `run_custom_operator_test`.
 
 A source snapshot selects the code to execute; it does not change SDK availability
-or grant access. Missing, mismatched, or expired assignments fail closed. Do not
+or grant access. Missing or invalid credentials fail closed. Do not
 remove SDK calls or add dummy output to hide an execution-context failure.
 A passing direct operator test does not establish whole-workflow acceptance.
 
@@ -94,6 +92,40 @@ Use the existing Product SDK services and documented facade operations. The
 injected client preserves their original method signatures and result types;
 there is no separate reduced operator SDK. Consult the Product SDK documentation
 for the required operation and verify its effects with a live operator test.
+
+## Rendering CJK text in images
+
+python-worker images ship the WenQuanYi Micro Hei font at the stable path
+`/usr/share/fonts/truetype/wqy/wqy-microhei.ttc`. Load it by this absolute path
+when an operator renders Chinese, Japanese or Korean text into images with
+Pillow:
+
+```python
+from PIL import ImageFont
+
+font = ImageFont.truetype("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc", 32)
+```
+
+The file is a TrueType Collection; `truetype` loads its first face by default.
+Do not wrap this call in a `try/except` that silently falls back to
+`ImageFont.load_default()`. `load_default()` embeds a Latin-only font, so the
+operator keeps running while CJK text renders as empty boxes and the output
+looks structurally valid. Treat a failed font load as a hard execution failure
+and let the exception surface.
+
+Before deploying an operator that renders text, verify that the font actually
+covers your characters instead of trusting the glyph coverage of the face name.
+The preinstalled `matplotlib` brings `fontTools` along in the image, so you can
+check glyph coverage directly — never skip this check silently:
+
+```python
+from fontTools.ttLib import TTCollection
+
+font = TTCollection("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc").fonts[0]
+cmap = font.getBestCmap()
+missing = [ch for ch in "中文测试" if ord(ch) not in cmap]
+assert not missing, f"font does not cover: {missing}"
+```
 
 ## Execute and verify
 

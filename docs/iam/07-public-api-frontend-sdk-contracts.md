@@ -36,32 +36,61 @@ owner 必须分别表达操作结果与失败原因，客户端按稳定 code �
 
 ### 1.2 角色继承修改
 
-添加、移除父角色只提交 `parent_role_id`、父子角色各自的 `expected_*_lifecycle_version` 和必填 `request_id`。不再提交 `expected_role_graph_version`。成功响应为父子角色 ID 和 `idempotent_replay`，不再返回变更后的全图版本；图版本仍属于读取接口的快照元数据，不用作继承写入前置条件。
+角色管理页需要 `role.read` 才能展示角色列表和继承图。同时具有“配置角色继承”权限（R7，`role.manage_inheritance`）时，用户可以在页面上新增或移除继承关系。新增和移除父角色的 API 均只按当前有效角色在该工作区的 R7 鉴权。
 
-重复编号不会重新执行 MO。成功返回历史成功，失败返回原失败，未确认返回 `409 ErrIAMInheritancePending`。MO 明确拒绝一般返回 `422 ErrIAMInheritanceFailed`；MO 明确报告环时保持 `409 ErrIAMInheritanceConflict` 与 `IAM_ERROR_CODE_INHERITANCE_CYCLE`。角色 lifecycle 或请求输入冲突仍返回 409，准入失败保持 403，初始记录无法写入返回 503。
+父角色可选同一工作区内已启用的普通角色，包括操作者的当前角色和与操作者无继承关系的角色。选择器排除正在编辑的子角色和已经添加的父角色。详见[修改角色继承关系](08-business-permission-model-catalog.md#修改角色继承关系)。
+
+添加、移除父角色只提交 `parent_role_id`、父子角色各自的 `expected_*_lifecycle_version` 和必填 `request_id`。不再提交 `expected_role_graph_version`。成功响应为父子角色 ID 和 `idempotent_replay`，不再返回变更后的全图版本；图版本属于已读取快照的元数据。有效 Role 没有 `role.manage_inheritance` 时，直接继承列表返回 `edges: []` 和空的 `role_graph_version`。
+
+重复编号不会重新执行 MO。成功返回历史成功，失败返回原失败，未确认返回 `409 ErrIAMInheritancePending`。MO 明确拒绝一般返回 `422 ErrIAMInheritanceFailed`；MO 明确报告环时保持 `409 ErrIAMInheritanceConflict` 和安全本地化说明。角色 lifecycle 或请求输入冲突仍返回 409，准入失败保持 403，初始记录无法写入返回 503。
 
 Frontend、Go/Python SDK、CLI 与 MCP 展示 owner 提供的安全本地化消息，不暴露原始 SQL。继承写请求不自动重试；前端刷新当前关系，用户明确再次操作时创建新编号。不同角色图读取结果可来自不同时刻，不因图版本不同禁止继承修改。确认成功后刷新失败不得误报保存失败。无响应与响应损坏按客户端传输/合同错误提示，不推断业务失败。
 
 ## 2. Current Principal Bootstrap
 
-`POST /newmoi/user/info` 是 App Shell 的当前用户与 IAM context bootstrap。它通过一次 Core projection 返回展示用户、可选 Role、Default Role、Explicit Role Candidate、唯一 Effective Role、Role context status、capability 和 snapshot version。
+`POST /newmoi/user/info` 是 App Shell 的当前用户与 IAM context bootstrap。它返回成员展示信息、Explicit Role Candidate、唯一 Effective Role、Role context status 和 snapshot version。
+
+需要读取本人可选角色（`roles`）或默认角色（`default_role_id`）时，调用 `GET /newmoi/workspaces/{workspace_id}/iam/me/roles`。Go SDK 使用 `client.IAM(workspaceID).CurrentPrincipalRoles(ctx)`，Python SDK 使用 `client.iam(workspace_id).current_principal_roles()`，CLI 使用 `iam current-principal-roles`。浏览器在显示用户管理页的默认角色选择器或进入角色恢复页时发起该请求。
 
 - `X-MOI-Role-ID` 在 Frontend 只能由 principal context store 统一注入，页面不得自行伪造。Go Product SDK 通过 `WithWorkspaceCurrentRoleID(workspaceID, roleID)` 、Python Product SDK 通过 `with_workspace_current_role_id(workspace_id, role_id)` 提供 workspace-scoped Explicit Role Candidate，`moi-cli` 复用该入口；这些入口只接受规范正十进制 `int64` Role ID。Product SDK 在 HTTP request modifier 之后大小写不敏感地清除 `X-Workspace-ID` 与 `X-MOI-Role-ID`，重新绑定请求 workspace，并且只从匹配的 typed mapping 注入候选 Role；没有 typed mapping 时同样清除通用扩展写入的 Role header。候选 Role 仍必须由 Backend/Core 校验 direct binding 与 lifecycle 后才能成为唯一 Effective Role。WebSocket 在 custom headers 之后执行相同的保留字段绑定，不经过 HTTP request modifier。
 - `moi-cli` 只允许通过配置文件中的 workspace→Role mapping 选择 Role：`config set-role` 写入 mapping，`config unset-role` 删除 mapping，启动后的一个 CLI 进程使用不可变快照；不存在全局一次性 Role override。发现任意非法持久化 mapping 时，所有非 `config` 命令在发请求前 fail closed，错误必须列出 workspace、原因、修复命令并明确 `No request was sent.`；`config show/set-role/unset-role` 保持可用以完成修复。
 - Explicit Role SDK 能力覆盖 Go/Python Product SDK 和使用人类 PAT 的 `moi-cli`；Python 的 workspace mapping、规范正十进制 int64 校验、冲突拒绝、HTTP/WebSocket 保留 header 最终绑定与 Go 一致。浏览器 CORS 尚未开放稳定入口。通用 custom-header/request-modifier 只支持非保留 header，不是 Role 选择合同。Core SDK 不承载这项产品 API 能力。
-- Bootstrap 使用 `sdk/proto/product/workspace.proto` 中的精简投影：capability item 不返回 `action_id`、`resource_type`；Role option 不返回 `lifecycle_state`、`system_role`；`iam_context` 不返回 `schema_version`、`capability_version`、`request_id`、`trace_id`；`iam_capabilities` 不返回 `capability_version`。诊断标识统一读取 `iam_capabilities.request_id/trace_id`。`lifecycle_version`、`default_role_version` 和 `iam_snapshot_version` 继续用于上下文刷新与快照识别。独立的 `/iam/me/roles`、`/iam/me/capabilities` 仍返回完整元数据；内部 Core projection、版本一致性校验和授权计算不因响应精简而改变。
-- Role context 非 `ready` 时清除旧 Role 的业务 capability 和相关数据，不发出依赖该 context 的受保护请求。可控拒绝显示当前工作区无权限，真实加载故障显示局部错误与适用的只读刷新入口；App Shell 的账号导航、切换工作区和退出保持可用。单项 capability 的可控异常在共同身份仍有效时仅影响该项，不能使整个 bootstrap 失败；分类由后端完成，Frontend 不自行将未知错误转换成空权限。
+- 身份响应见 `sdk/proto/product/workspace.proto`。页面使用 `iam_snapshot_version` 隔离权限缓存和在途结果。普通角色的策略、继承或数据权限版本变更后，重新读取身份会取得新版本。诊断标识使用响应头。
+- 首页快捷入口的现有批量权限请求包含 `navigation.catalog`。Catalog、数据导入和工作流展示创建入口时共用 `action.catalog.create` 的按需查询。连接器、数据导入、数据导出和工作流的导航、创建权限以及 `action.workflow.manage_tag` 均由使用它们的页面按需获取。SQL 编辑器、数据看板、知识库和数据分享的权限由各自模块按需获取。计算资源页面按需查询查看和创建权限，首页快捷入口批量查询查看权限，首页数量统计使用 `X-MOI-Response-Permissions: omit` 读取当前角色可见的计算资源，跳过逐行操作权限计算。计算资源页面的每次列表读取（含轮询）都通过 `X-MOI-Response-Permissions: include` 从响应外层 `permissions` 获取本次读取的工作区、生效角色和行权限。列表行只包含业务字段。列表响应通过身份校验后即可按行展示编辑、删除和启停按钮。查看和创建能力查询失败只影响依赖这两项能力的入口。任一响应返回不同的生效角色时，页面提示重新加载身份。编辑中的草稿保留，保存使用该资源最新的编辑权限。角色管理页面按需查询角色与成员绑定操作，对象所有权转移入口共享当前用户及有效角色的 `navigation.roles` 和 `action.role.update` 查询。连接器、导入和导出列表在这项查询失败时保留可读记录，只隐藏转移入口，用户可通过页头刷新重新查询。成员邀请和标签管理也由页面按需查询，成员行的编辑、启停、删除和审计使用同次业务响应外层 `permissions` 中对应工作区的动作。沙箱导航与创建、微调创建、记忆读写仅在独立权限接口提供。工作区首页只为已启用的快捷入口补查对应权限。
+
+连接器、导入任务、导出任务和用户管理仅在 `X-MOI-Response-Permissions: include` 时投影外层展示权限；`omit` 或无请求头只返回业务数据，读取与写入仍独立鉴权。这四模块的业务 `allowed_actions` 及对应六个 protobuf 字段移除，更新后的 SDK 与服务配套使用，不保留旧 SDK 字段访问或新旧版本混用支持。其他模块的业务权限字段与投影合同不受此次清理影响。
+
+- Role context 非 `ready` 时清除旧 Role 的业务 capability 和相关数据，暂停依赖它的受保护业务请求。账号登录会话独立于工作区准入。工作区或角色准入失败时按[准入恢复合同](#22-工作区与角色准入恢复)处理。其他可控拒绝保留具体原因，真实加载故障显示局部错误和适用的只读刷新入口。当前身份仍有效时，单项 capability 的可控异常只影响该项。Frontend 按后端给出的原因处理。
+- 有效角色缺少列表读取权限时，连接器、导入、导出、工作流、Trace 同步和成员列表将 `200` 空结果显示为普通空列表。有效角色缺少 `workflow.manage_tag` 时，标签查询返回 `403 ErrForbidden`，对应分组或组内工作流列表同样显示为空。服务端错误、响应损坏和网络故障清空受影响的数据、行操作和选中项，保留刷新和其他已授权操作。列表按[前端列表规范](../../moi-frontend/docs/agent/code-standards.md#列表读取结果)展示读取失败弹窗，关闭后由用户通过页头刷新重试。导入任务、导出任务和工作流列表可以在状态轮询中复用已验证的行权限。读取故障、身份不匹配或缓存未覆盖当前行时，重新请求行权限。
 - workspace 级 capability 使用 `allowed`；对象写操作 capability 还必须保留 Core `RESOURCE_ACTION_SCOPE` 返回的 `all_resources` 和 `resource_ids`。Frontend 只有在 `allowed=true` 且 `all_resources=true` 或 canonical resource ID 精确命中时才显示对应对象操作，不能把“至少一个对象可操作”折叠成页面级 allow，也不能自行扩展资源 scope。
 - 切换 Explicit Role Candidate 后先清空旧 context、capability 和依赖该 Role 的 query cache，再重新 bootstrap。
 - `permissionCodes`、`objPermissions`、菜单可见性和本地角色名只用于展示或已退休，不是公开 allow contract。
 
 ### 2.1 按 ID 查询当前主体 Capability
 
-`GET /newmoi/workspaces/{workspace_id}/iam/me/capabilities` 支持可重复的 `capability_id` query 参数，例如 `?capability_id=action.role.create&capability_id=navigation.roles`。省略参数时计算并返回现有完整清单；传入时从生成的 capability manifest 选择支持的请求项，仅对这些项执行原有授权计算，结果按 capability ID 排序。未登记的 ID（包括空值）原样返回在 `unsupported_capability_ids` 字符串数组中，不触发请求错误；有效项正常返回，HTTP 状态为 200。全部 ID 都不支持时 `items` 为空数组，仍返回不支持列表；省略筛选或全部支持时 `unsupported_capability_ids` 为空数组。两个列表均去重、按 ID 排序，不自动修剪或拆分参数。无法解析的 query 编码仍沿用 `400 INVALID_ARGUMENT`。
+`GET /newmoi/workspaces/{workspace_id}/iam/me/capabilities` 支持可重复的 `capability_id` query 参数，例如 `?capability_id=action.role.create&capability_id=navigation.roles`。省略参数时计算并返回现有完整清单；传入时从生成的 capability manifest 选择支持的请求项，仅对这些项执行原有授权计算，结果按 capability ID 排序。未登记的 ID（包括空值）原样返回在 `unsupported_capability_ids` 字符串数组中，不触发请求错误；有效项正常返回，HTTP 状态为 200。全部 ID 都不支持时 `items` 为空数组，仍返回不支持列表；省略筛选或全部支持时 `unsupported_capability_ids` 为空数组。两个列表均去重、按 ID 排序，不自动修剪或拆分参数。无法解析的 query 编码仍沿用 `400 ErrParamInvalid`。
 
 筛选沿用当前账号、workspace membership、Explicit Role Candidate、Effective Role 和 lifecycle 校验，以及授权快照一致性检查，包括全部 ID 都不支持的请求；鉴权失败或有效项计算失败仍返回既有错误。`effective_role_id`、`capability_version`、`request_id`、`trace_id` 和每项的 action、resource、reason、allow、scope 字段保持原合同；`capability_version` 仍标识完整 capability 定义，不随筛选集合改变。`allowed=false` 的请求项仍返回其原有拒绝原因，未请求项不出现在结果中。
 
-Go Product SDK 使用 `CurrentPrincipalCapabilities(ctx, "action.role.create", "navigation.roles")`；Python 使用 `current_principal_capabilities("action.role.create", "navigation.roles")`；CLI 使用 `moi-cli iam current-principal-capabilities --capability-id action.role.create --capability-id navigation.roles`。三者省略 ID 时保持全量行为，原样传递 ID，由服务端验证。该筛选只绑定到独立 capabilities 接口，`/user/info`、App Shell bootstrap 和页面调用保持原行为。
+`view=decisions` 为页面快捷入口返回 Core 的 `capability_id`、`allowed` 和 `reason_code`，保留角色、版本、诊断标识和不支持的 ID。每项省去资源范围和注册元数据；对象操作需要使用默认完整视图。省略 `view` 或指定 `view=full` 返回完整项；重复或未知视图返回 `400 ErrParamInvalid`。Go / Python SDK 分别提供 `CurrentPrincipalCapabilityDecisions` 和 `current_principal_capability_decisions`，CLI 使用 `iam current-principal-capability-decisions`。
+
+智能体目录和 Zero 对话按需查询 `action.agent.create`。获得授权时，目录显示创建入口，Zero 才读取创建智能体所需的资源。显式创建或继续编辑尚待确认的创建草稿时，前端等待创建权限和资源就绪，读取失败可重试。修订已发布的智能体时，运行期根据会话确定目标并校验该智能体的 `agent.update`。普通 MOMO 消息按 `agent.use` 发送，取消创建草稿后也可继续对话。智能体详情读取 Web 应用时通过 `X-MOI-Response-Permissions: include` 查询当前智能体的 `agent.update`，控制启停和刷新链接。
+
+模型管理页和 Catalog 的新建模型入口按需查询 `action.model.create` 的 decision。模型管理页读取 LLM、Embedding 或 Parser 后端列表时，使用 `X-MOI-Response-Permissions: include` 获取每行的 `model_backend.update` 和 `model_backend.delete`。资源 ID 包含类型和数字 ID，例如 `llm:7` 和 `parser:7` 各自授权。
+
+Go Product SDK 使用 `CurrentPrincipalCapabilities(ctx, "action.role.create", "navigation.roles")`；Python 使用 `current_principal_capabilities("action.role.create", "navigation.roles")`；CLI 使用 `moi-cli iam current-principal-capabilities --capability-id action.role.create --capability-id navigation.roles`。三者省略 ID 时保持全量行为，原样传递 ID，由服务端验证。页面通过独立 capabilities 接口指定所需 ID。
+
+### 2.2 工作区与角色准入恢复
+
+工作区已删除或成员资格已移除、停用时，Frontend 清理原工作区数据，等待用户选择其他可进入的工作区。成员资格撤销沿用专用错误码，使用通用 403 的接口以 `details.admission_reason=workspace_membership_revoked` 标明原因。角色权限预览等业务请求返回 `403 ErrWorkspaceAccessDenied` 且未标记准入原因时，由当前操作处理，用户留在原工作区。选定其他工作区后，按目标工作区重新校验成员资格和角色。
+
+当前角色仍绑定但已停用时，业务接口保留既有 HTTP 403 和错误码，使用 `details.admission_reason=role_disabled` 标明原因。Frontend 收到该原因或 `403 ErrIAMRoleDisabled` 后重新读取 `POST /newmoi/user/info`。只有当前身份返回 `role_context_status=role_disabled` 才进入角色停用恢复页。未绑定等其他角色准入拒绝使用 `effective_role_denied` 标记通用 403。
+
+1. 进入恢复页时读取本人角色列表，展示其中 `selectable=true` 的角色。选择一项仅更新页面。用户也可以直接更换工作区，保留原工作区的默认角色。
+2. 用户点击「设为默认并进入工作区」后，principal context store 将所选角色作为 `X-MOI-Role-ID` 候选。Frontend 调用 `GET /newmoi/workspaces/{workspace_id}/iam/me/roles`，由 Core 验证直接绑定和角色状态。返回 `ready` 且显式角色和生效角色均匹配所选角色时，才调用同一工作区的 `PUT /newmoi/workspaces/{workspace_id}/iam/me/default-role`。请求携带目标角色和 `request_id`。后端在写入时校验当前用户仍直接绑定可用的目标角色，连续设置以最后一次成功写入为准。同一请求重放原结果。
+3. 保存成功后清除显式候选，用默认角色重新读取当前身份。身份就绪后恢复原页面。候选角色失效时，重新读取当前身份和可选角色。仍需选择角色时，由用户再次确认。
+
+两种恢复页的入口、按钮和空态见[工作区与角色恢复](../../moi-frontend/apps/moi-app/docs/design/07-layout.md#工作区与角色恢复)。
 
 ## 3. Permission Schema 与 Role Permission View
 
@@ -85,11 +114,23 @@ Permission Schema 的 `schema_version` 是当前 Registry 快照指纹；Permiss
 
 ### 3.1 Role 创建
 
-数据库权限树的目录导航复用 `GET /newmoi/workspaces/{workspace_id}/iam/permissions/resources`，固定传入 `resource_type=catalog`、`purpose=database_tree_catalogs`。编辑传入 `action_id=role.update`，创建传入 `action_id=role.create`；两个入口分别由 Core 校验当前 Verified Effective Role 的对应 workspace action，不能通过请求参数替代授权。该 purpose 的其它资源/action 组合，以及 BatchDescribe 请求均返回 `400 ErrIAMResourcePickerInvalid`。目录只返回身份和展示元数据，按 `limit`、`cursor` 分页，不查询后代、不授予 Catalog/Database 查看或使用权限；目录项固定 `selectable=false`、`disabled_reason=CATALOG_NAVIGATION_ONLY`。展开后的数据库列表仍使用原数据库 action 的 IAM picker 和 `parent_id` 过滤，目录 ID 不作为数据库权限提交。
+连接器的四项对象权限共用平铺多选。选择器通过 IAM resources 的 list 搜索和分页，按已选 ID 勾选当前加载的候选项。请求传 `resource_type=connector` 和 `purpose=application_policy`。新建角色时传 `action_id=role.create`，编辑时传 `action_id=role.update`。Core 验证操作者在当前工作区的对应角色管理权限后，返回有效连接器的 ID 和显示名称。候选列表不要求操作者拥有目标连接器的业务权限。前端保留跨页选择，编辑时不查询已选对象是否存在。保存时由服务端校验 ID 格式、过滤已确认不存在的目标。存在性查询失败时保留提交项。完整替换与单对象重放的行为见[新增授权与撤销授权](01-product-authorization-model.md#52-新增授权与撤销授权)。
+
+格式错误的连接器 ID 返回 HTTP 422，沿用各接口的错误码。创建角色为 `ErrParamInvalid`，编辑角色为 `ErrIAMRoleUpdateInvalid`，完整策略校验和保存为 `ErrIAMPolicyInvalid`，单对象授权校验和保存为 `ErrIAMObjectGrantInvalid`。响应的 `details.invalid_items` 均按原请求字段路径返回错误项，例如 `{"statements[0].resource_id":"01","statements[2].resource_id":"bad-id"}`。单对象请求使用 `resource_id`。本地化的 `msg` 列出这些 ID，角色编辑器显示该提示并保留草稿，用户可以修正后再次保存。
+
+数据库权限树的目录导航复用 `GET /newmoi/workspaces/{workspace_id}/iam/permissions/resources`，固定传入 `resource_type=catalog`、`purpose=database_tree_catalogs`。编辑传入 `action_id=role.update`，创建传入 `action_id=role.create`；两个入口分别由 Core 校验当前 Verified Effective Role 的对应 workspace action，不能通过请求参数替代授权。该 purpose 的其它资源/action 组合，以及 BatchDescribe 请求均返回 `400 ErrIAMResourcePickerInvalid`。有效 Role 缺少对应的创建或编辑权限时，目录导航返回 `200` 空页。可见目录只返回身份和展示元数据，按 `limit`、`cursor` 分页，不查询后代、不授予 Catalog/Database 查看或使用权限；目录项固定 `selectable=false`、`disabled_reason=CATALOG_NAVIGATION_ONLY`。展开后的数据库列表仍使用原数据库 action 的 IAM picker 和 `parent_id` 过滤，目录 ID 不作为数据库权限提交。
+
+表、数据卷和自定义算子的权限树复用上述目录导航，按目录、数据库、对象三级展示。展开时，`resource_type` 分别为 `table`、`volume`、`custom_operator`，`action_id` 使用正在配置的对象操作。
+
+- 展开目录时，`parent_id` 传目录 ID。表使用 `purpose=table_tree_databases`，数据卷使用 `purpose=volume_tree_databases`，自定义算子使用 `purpose=custom_operator_tree_databases`。服务端按当前操作过滤可见对象，再对其所属数据库去重、分页。数据库项仅用于导航，返回 `selectable=false` 和 `disabled_reason=DATABASE_NAVIGATION_ONLY`。目录没有可见对象或已被删除时，返回 `200`、空的 `items` 和空的 `next_cursor`，前端在该目录下展示空态。
+- 展开数据库时，`parent_id` 传数据库 ID。应用权限使用 `purpose=application_policy`，表的数据权限使用 `purpose=data_privilege`。每页返回当前操作可见的表、根数据卷或算子。数据卷中的文件夹和文件沿用根数据卷的授权。
+- 自定义算子的更新、删除、测试运行和使用支持按对象授权。仅绑定数据库的算子归入该数据库所属的目录。无法归入现存数据库的算子从「未归入数据库的算子」分组展开，使用 `purpose=custom_operator_unassigned`，省略 `parent_id` 和 `q`。此分组独立于目录加载，目录请求失败时仍可展开、选择和确认。分组按操作过滤、分页，叶项的 `path` 仅含算子 ID。
+
+跨目录名称搜索使用 list，已选对象回显使用 batchDescribe。归入数据库的对象均返回所属目录名 `catalog_name` 和数据库名 `database_name`。自定义算子返回标识 `operator_identifier` 和版本 `operator_version`。浏览、搜索结果及已选项均展示这两项，以区分同名算子。视图、外表通过 `relation_type` 标识，订阅表通过 `is_subscription=true` 标识。勾选遵循对象的 `selectable` 和 `disabled_reason`，保存时提交所选对象的 ID。
 
 创建入口及创建事务中的初始权限校验要求 workspace `role.create`，不叠加其它角色管理权限。该授权覆盖本次新 Role 的初始 Application Policy 和 Data Privilege；恢复执行仍以原冻结 Effective Role 重新校验 `role.create`，该创建事务不能修改其它已有 Role；具有 `role.create` 的 Role 仍可通过独立授权接口配置已有 Role 的权限。已有 Role 的统一编辑要求 `role.update`。
 
-Role 创建使用 `POST /newmoi/workspaces/{workspace_id}/iam/roles`。请求一次性携带 `name`、可选 `description`、`schema_version`、`request_id`、初始 Application Policy `statements` 和初始 `data_privilege_mutations`；过滤历史遗留的 `model_runtime.invoke` 后仍须至少存在一项 Application Policy 或 Data Privilege。否则 Core 返回 `IAM_ERROR_CODE_ROLE_PERMISSION_REQUIRED`，Backend 映射为 `422 ErrIAMRolePermissionRequired`，Frontend 提示用户选择至少一项有效权限。Frontend 保存时只调用该写接口，不再对新 Role 追加调用 permission view、policy validate/apply 或 data-privilege apply。
+Role 创建使用 `POST /newmoi/workspaces/{workspace_id}/iam/roles`。请求一次性携带 `name`、可选 `description`、`schema_version`、`request_id`、初始 Application Policy `statements` 和初始 `data_privilege_mutations`；过滤历史遗留的 `model_runtime.invoke` 后仍须至少存在一项 Application Policy 或 Data Privilege。否则 Backend 返回 `422 ErrIAMRolePermissionRequired`，Frontend 提示用户选择至少一项有效权限。Frontend 保存时只调用该写接口，不再对新 Role 追加调用 permission view、policy validate/apply 或 data-privilege apply。
 
 创建请求只兼容已确认存在于历史 Role 数据中的 `model_runtime.invoke`：它以 `resource_type=workspace` 或旧 `resource_type=model_runtime` 出现时被忽略，初始策略只保存其余 canonical statement。其他未知 action、resource/action 不匹配、非法 scope、condition 或 grant-action 结构仍然失败，Registry unavailable/invalid 也保持 fail closed。
 
@@ -238,7 +279,7 @@ permission view 展示 canonical owner、direct specific grants、all-scope gran
 
 Role 删除扩展上述转移字段并复用现有错误 envelope，不公开 Saga 状态或恢复轮询接口。请求无效为 `422 ErrIAMRoleDeleteInvalid`，受保护 Role 等删除业务拒绝为 `403 ErrIAMRoleDeleteDenied`，不存在为 `404 ErrIAMResourceNotFound`，版本、幂等和依赖冲突为 `409 ErrIAMRoleDeleteConflict`，并保留对应的机器可读原因。已确定失败的删除操作返回 `500 ErrIAMRoleDeleteFailed`；尚不能确认终态返回 `409 ErrIAMRoleDeleteResultUnknown`。读取依赖不可用保持 `503 ErrIAMRoleAdministrationUnavailable`；Frontend 展示 owner 的安全、本地化消息，不从错误码推断外部 DCL 已回滚。
 
-权限不足的 `403 ErrIAMRoleDeleteDenied` 使用 `IAM_ERROR_CODE_PERMISSION_DENIED`，只有真实系统角色保护使用 `IAM_ERROR_CODE_PROTECTED_SYSTEM_ROLE`。已经确认 MatrixOne 角色不存在，但因原操作者权限撤销而不能完成 Ownership 转移或本地清理时，返回 `500 ErrIAMRoleDeleteFailed` 与 `IAM_ERROR_CODE_ROLE_DELETE_FINALIZATION_DENIED`，本地化消息明确说明外部删除已完成、收尾尚未完成。失败终态按原请求重放同一分类；有权操作者可以使用新请求继续完成删除，不能将恢复授权后的旧失败请求改为成功。
+权限不足和真实系统角色保护返回 `403 ErrIAMRoleDeleteDenied`，并通过安全本地化消息说明具体拒绝原因。已经确认 MatrixOne 角色不存在，但因原操作者权限撤销而不能完成 Ownership 转移或本地清理时，返回 `500 ErrIAMRoleDeleteFailed`，本地化消息明确说明外部删除已完成、收尾尚未完成。失败终态按原请求重放同一分类；有权操作者可以使用新请求继续完成删除，不能将恢复授权后的旧失败请求改为成功。
 
 成功响应与成功重放中的 Role 使用删除回执保存的旧 ID、原名称及逻辑 `deleted` 状态，不依赖角色主表存在。相同请求不影响后来创建的同名新角色；使用新请求访问已不存在的旧角色保持既有不存在分类。审计查询继续按旧 Role ID 读取历史记录，不因主表删除失效。
 
@@ -276,6 +317,8 @@ GET 默认返回权限概览和可回显的行列规则，不查询表结构（`
 
 ## 8. Role 与成员审计
 
+Role 成员列表按 `role.read` 过滤，Role 和成员审计列表分别按 `role.audit.read`、`workspace_member.audit.read` 过滤。当前 Role 缺少对应权限时返回空的成员页或事件页。
+
 Role audit 和 workspace member audit 均读取 Core `iam_audit_events`，按时间倒序、cursor 分页，默认 limit 20，最大 100。Role audit 支持 operation、actor、status 过滤并返回结构化 `diff`、各 IAM version、status/error 和 actor display projection；成员 audit 返回结构化 summary，并在每条事件返回同一 `actor_display_name` 展示字段。
 
 actor display name 是本地化展示投影，不是授权或审计主体事实。Backend 对当前页 user actor ID 去重后批量解析；解析失败、历史账号已删除、目录不可用或 actor 不是用户时 `actor_display_name` 为空字符串，不把 canonical ID 回填为展示名，也不隐藏或改变审计事件。Frontend 对空展示名显示本地化的“用户已不存在”，并仅在 Tooltip 中保留 canonical `actor_principal_id`。Frontend 不得把结构化 diff 压缩成无法恢复字段语义的单一 summary，Product SDK 也不得丢弃 cursor、version、request/trace ID。
@@ -285,7 +328,7 @@ actor display name 是本地化展示投影，不是授权或审计主体事实�
 `POST /newmoi/user/create` 仍是 Product SDK `Invite` / `invite` 与 Frontend CreateUser 的唯一写入口，不新增 route 或 IAM resource/action。
 
 - 联系方式三选一：`email`、`mobile_number`、`github_login`。Go `WithUserGithubLogin` / Python `with_user_github_login` 与邮箱、手机互斥。
-- 三种定向邀请都要求 UC 中已存在且可用的账号；未命中返回 `USER_NOT_FOUND`，不创建邀请或占位用户。UC 依赖失败仍返回目录不可用错误。面向外部用户的链接邀请是独立渠道，不适用这一前置条件。
+- 三种定向邀请都要求 UC 中已存在且可用的账号；未命中返回 `ErrUserNotFound`，不创建邀请或占位用户。UC 依赖失败仍返回目录不可用错误。面向外部用户的链接邀请是独立渠道，不适用这一前置条件。
 - 邮箱/手机创建 Core pending invitation，结果 `id` 是 canonical target user id，但还不是 active member handle。
 - GitHub 目录命中立即入组，结果 `id` 按已是成员返回，可立即绑定 `WorkspaceMemberHandle`。不支持挂起或后续绑定登录时自动认领。
 - 三种邀请都要求非空 `role_id_list`，并显式指定属于该列表的 `default_role_id`。邀请及初始角色分配只要求 `workspace_member.invite`；已有成员改绑角色使用 `workspace_member.role_binding.mutate`。
@@ -302,7 +345,7 @@ actor display name 是本地化展示投影，不是授权或审计主体事实�
 | 接受意图或账号/授权记录校验不一致 | 409 | `ErrWorkspaceInvitationFactsConflict` | 邀请信息校验未通过，暂时无法接受。请联系工作区管理员处理。 |
 | 同一用户已有未删除成员关系（active/disabled） | 409 | `ErrWorkspaceInvitationAlreadyMember` | 您已是该工作区成员，无需重复接受邀请。请刷新工作区列表。 |
 
-角色查询失败与已确认角色不可用分开，读取故障保留原始系统/依赖错误。Frontend 和 Product SDK 直接消费 owner 的消息；不从已有成员记录推断本次接受已成功或当前可进入工作区。错误分类保留原成员、邀请和失败恢复语义，不新增异常数据自动修复或取消行为；普通重复邀请继续返回 `USER_ALREADY_EXISTS`，同一已接受邀请的幂等重放仍返回成功。
+角色查询失败与已确认角色不可用分开，读取故障保留原始系统/依赖错误。Frontend 和 Product SDK 直接消费 owner 的消息；不从已有成员记录推断本次接受已成功或当前可进入工作区。错误分类保留原成员、邀请和失败恢复语义，不新增异常数据自动修复或取消行为；普通重复邀请继续返回 `ErrUserAlreadyExists`，同一已接受邀请的幂等重放仍返回成功。
 
 成员事实冲突的服务日志记录接受阶段、workspace/invitation/user、预期与实际 membership ID、实际成员状态及当前 request/trace ID；凭据和底层存储诊断不进入公开错误消息，密码和加密凭据不进入日志。
 
@@ -326,8 +369,7 @@ Backend IAM 错误保持：
 {
   "data": {
     "request_id": "...",
-    "trace_id": "...",
-    "core_error_code": "..."
+    "trace_id": "..."
   }
 }
 ```
@@ -336,26 +378,25 @@ Backend IAM 错误保持：
 `X-Request-ID` / `X-Trace-ID` 的镜像，便于兼容既有 IAM DTO；其中只有
 `X-Request-ID` 是产品关联查询的权威来源。请求体中的幂等 `request_id`、Core
 返回的 request/trace ID 只写入结构化日志，不得覆盖公共关联 ID。Frontend 和
-Product SDK 只从最终响应头读取 request ID，不从响应体回退。`core_error_code`
-仍是可选的稳定 IAM 分类字段，不包含未结构化的上游错误文本。
+Product SDK 只从最终响应头读取 request ID，不从响应体回退。公开 `code` 是顶层错误分类字段，Role 删除与继承冲突另在 `data.reason` 保留细分原因；其它 `data` 仅保留请求关联信息和端点明确声明的结果字段。`data.reason` 的稳定取值为 `lifecycle_conflict`、`idempotency_conflict`、`role_delete_impact_conflict`、`inheritance_cycle`。
 
-正常拒绝和可控授权异常为 `403`，CAS/幂等冲突为 `409`，可公开的不存在为 `404`，结构或 schema 错误为 `400/422`，Core/PDP/storage/transport 确实不可用为 `503`。PAT 无效、inactive、缺少必需 audience/scope 或断言结构非法返回 `401 ErrApiKeyInvalid`；PAT 已通过 introspection 但 canonical Product/Core principal 缺失、歧义或投影不完整返回 `403 ErrUserNotSynced`，调用方据此发现同步前置条件，不能把它重试为凭据错误。Frontend 在受影响区域展示 owner 的安全、本地化 `msg`，code 与 request ID 作为辅助诊断，不为正常无权限重复弹出错误；SDK 保留 status、code、message 和 diagnostic IDs，不能只返回机器码或统一改成 500。
+IAM 列表权限不足时返回 `200`，并按可见范围返回数据。工作区准入失败、单对象或操作的正常拒绝和可控授权异常为 `403`，CAS/幂等冲突为 `409`，可公开的不存在为 `404`，结构或 schema 错误为 `400/422`，Core/PDP/storage/transport 确实不可用为 `503`。PAT 无效、inactive、缺少必需 audience/scope 或断言结构非法返回 `401 ErrApiKeyInvalid`；PAT 已通过 introspection 但 canonical Product/Core principal 缺失、歧义或投影不完整返回 `403 ErrUserNotSynced`，调用方据此发现同步前置条件，不能把它重试为凭据错误。Frontend 在受影响区域展示 owner 的安全、本地化 `msg`，code 与 request ID 作为辅助诊断，不为正常无权限重复弹出错误；SDK 保留 status、code、message 和 diagnostic IDs，不能只返回机器码或统一改成 500。
 
-已知 IAM 暂时不可用错误虽然都返回 `503`，Backend 仍逐项映射：
+已知 IAM 暂时不可用错误虽然都返回 `503`，Backend 仍逐项返回稳定公开码：
 
-| Core code | Backend code | 用户语义 |
-| --- | --- | --- |
-| `IAM_ERROR_CODE_CORE_AUTHORIZE_UNAVAILABLE` | `ErrCoreAuthorizeUnavailable` | IAM 服务暂时不可用 |
-| `IAM_ERROR_CODE_RESOURCE_METADATA_UNAVAILABLE` | `ErrIAMResourceMetadataUnavailable` | 资源权限信息暂时不可用 |
-| `IAM_ERROR_CODE_POLICY_STORE_UNAVAILABLE` | `ErrIAMPolicyStoreUnavailable` | 权限策略服务暂时不可用 |
-| `IAM_ERROR_CODE_TARGET_ROLE_UNAVAILABLE` | `ErrIAMTargetRoleUnavailable` | 角色信息暂时不可用 |
-| `IAM_ERROR_CODE_AUDIT_UNAVAILABLE` | `ErrIAMAuditUnavailable` | 必须事务落审计的 IAM mutation 或审计查询不可用，本次操作未执行 |
+| Backend code | 用户语义 |
+| --- | --- |
+| `ErrCoreAuthorizeUnavailable` | IAM 服务暂时不可用 |
+| `ErrIAMResourceMetadataUnavailable` | 资源权限信息暂时不可用 |
+| `ErrIAMPolicyStoreUnavailable` | 权限策略服务暂时不可用 |
+| `ErrIAMTargetRoleUnavailable` | 角色信息暂时不可用 |
+| `ErrIAMAuditUnavailable` | 必须事务落审计的 IAM mutation 或审计查询不可用，本次操作未执行 |
 
-成功读取后确认的授权快照变化不属于依赖不可用。既有有限重读后仍变化时，`IAM_ERROR_CODE_AUTHORIZATION_STATE_CHANGED` / `ErrIAMAuthorizationStateChanged` 返回 `403`，消息说明当前权限状态变化、暂不能执行该操作；客户端仅更新相关无权限状态，后续请求重新裁决，不自动重发原写请求。native 的错误类型由现有 IAM owner 分类并通过既有 envelope 映射，不因此恢复旧进程或新增平行错误格式。
+成功读取后确认的授权快照变化不属于依赖不可用。既有有限重读后仍变化时，`ErrIAMAuthorizationStateChanged` 返回 `403`，消息说明当前权限状态变化、暂不能执行该操作；客户端仅更新相关无权限状态，后续请求重新裁决，不自动重发原写请求。native 的错误类型由现有 IAM owner 分类并通过既有 envelope 映射，不因此恢复旧进程或新增平行错误格式。
 
-Role 创建过滤历史 `model_runtime.invoke` 后若没有剩余 Application Policy 或 Data Privilege，Core 返回 `IAM_ERROR_CODE_ROLE_PERMISSION_REQUIRED`，Backend 返回 `422 ErrIAMRolePermissionRequired` 和按 locale 本地化的选择权限提示。该错误只描述用户可修正的输入场景；原始内部错误、Core request/trace ID 和幂等 request ID 仅进入结构化日志。
+Role 创建过滤历史 `model_runtime.invoke` 后若没有剩余 Application Policy 或 Data Privilege，Backend 返回 `422 ErrIAMRolePermissionRequired` 和按 locale 本地化的选择权限提示。该错误只描述用户可修正的输入场景；原始内部错误、Core request/trace ID 和幂等 request ID 仅进入结构化日志。
 
-普通 `Authorize`/filter 的 decision audit 是 best-effort：写失败只记录结构化错误，不改变已经计算完成的 allow/deny，也不返回 `IAM_ERROR_CODE_AUDIT_UNAVAILABLE`。Backend 只依据 Core 稳定 code 选择本地化 `msg`，不得把 Core `safe_message` 或 raw cause 原样暴露给 Frontend。未命中已知分类的 `DECISION_INTERNAL_ERROR` / `DECISION_UNKNOWN` 保持 `500`，不能伪装成可重试的 `503`。
+普通 `Authorize`/filter 的 decision audit 是 best-effort：写失败只记录结构化错误，不改变已经计算完成的 allow/deny，也不改变公开错误分类。Backend 只依据 Core 稳定分类选择本地化 `msg`，不得把 Core `safe_message` 或 raw cause 原样暴露给 Frontend。未命中已知分类的 `DECISION_INTERNAL_ERROR` / `DECISION_UNKNOWN` 保持 `500`，不能伪装成可重试的 `503`。
 
 ### 9.1 页面与能力隔离
 
@@ -370,3 +411,7 @@ Role 创建过滤历史 `model_runtime.invoke` 后若没有剩余 Application Po
 公开字段、route、Default Role 输入、Role Candidate transport 或错误分类变化会同时影响 Backend、Frontend、Go/Python Product SDK、route manifest、API matrix 和文档。实施前按根 `AGENTS.md` 的确认门禁列出影响；确认后一次更新全部调用点和契约测试。
 
 最低验证包括 Backend handler contract tests、Product SDK route/body/response tests、Frontend principal bootstrap/cache/error tests，以及 [验证与漂移控制](06-verification-drift-control.md) 规定的 Core/Backend route 和真实环境分层验证。
+
+### 已授权读取的可选操作权限
+
+仅显式声明 `action_projection_preserve_read=true` 的读取可在业务授权及读取成功后，将独立动作投影的拒绝或授权依赖不可用表达为外层 `permissions.unavailable`。该对象包含 `code: ErrResponsePermissionsUnavailable` 与 `reason: authorization_denied | authorization_unavailable`；workspace 与 effective_role_id 仍来自已验证身份，resources 为未计算的空集合，不能解释为已计算的 deny。客户端先验证身份。工作流、执行记录、连接器、导入导出任务、成员及成员标签列表保留已授权的数据与分页，通过隐藏相关操作体现可用性。连接器详情保留已授权读取的当前名称，Trace 同步列表据此展示名称并隐藏无法确认的操作。知识库详情继续按详情合同提示。读取、身份、业务事实和未知投影错误保持原失败合同；其他读取默认不启用此行为。普通无请求头的 SDK 保留原响应，业务 data 及 protobuf 不变。

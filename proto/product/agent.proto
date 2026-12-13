@@ -235,6 +235,14 @@ message AgentSandbox {
   string updated_at = 14 [json_name = "updated_at"];
   optional bool update_available = 15 [json_name = "update_available"];
   SandboxAdminWorkspace workspace = 16;
+  // lifecycle_available mirrors the server-side Sandbox.LifecycleAvailable flag:
+  // it tells the client whether the managed-runner lifecycle RPCs (Stop/Start,
+  // PrepareStart, etc.) are usable on this sandbox. Present in the lifecycle
+  // responses (Stop/Start/SetRunningAdmin) and list/get responses that opt in
+  // via include_lifecycle_capabilities=true. Optional for wire compatibility
+  // with older servers that do not emit it.
+  optional bool lifecycle_available = 17 [json_name = "lifecycle_available"];
+  string spec_id = 18 [json_name = "spec_id"];
 }
 
 message SandboxAdminWorkspace {
@@ -252,6 +260,23 @@ message SandboxCreateRequest {
   string network_mode = 5 [json_name = "network_mode"];
   repeated string network_tools = 6 [json_name = "network_tools"];
   repeated SandboxEgressEndpoint egress_endpoints = 7 [json_name = "egress_endpoints"];
+  string spec_id = 8 [json_name = "spec_id"];
+  optional double expected_credit_per_hour = 9 [json_name = "expected_credit_per_hour"];
+}
+
+message SandboxCatalogSpec {
+  string id = 1;
+  string name = 2;
+  string name_en = 3 [json_name = "name_en"];
+  string description = 4;
+  string description_en = 5 [json_name = "description_en"];
+  int32 cpu_milli = 6 [json_name = "cpu_milli"];
+  int32 memory_mib = 7 [json_name = "memory_mib"];
+  int32 disk_default_gi = 8 [json_name = "disk_default_gi"];
+  int32 disk_min_gi = 9 [json_name = "disk_min_gi"];
+  int32 disk_max_gi = 10 [json_name = "disk_max_gi"];
+  optional double credit_per_hour = 11 [json_name = "credit_per_hour"];
+  bool enabled = 12;
 }
 
 message SandboxNetworkRequest {

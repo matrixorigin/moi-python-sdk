@@ -30,6 +30,7 @@ message AuditOperationLog {
   string operation_summary = 23;
   string metadata_json = 24;
   string created_at = 25;
+  string trace_id = 26;
 }
 
 message AuditLogListResult {

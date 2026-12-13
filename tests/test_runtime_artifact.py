@@ -78,6 +78,19 @@ class _RuntimeArtifactHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
+    def do_DELETE(self):
+        self.__class__.requests.append({
+            "method": "DELETE",
+            "path": self.path,
+            "workspace_id": self.headers.get("X-Workspace-ID"),
+            "runtime_authorization": self.headers.get("X-MOI-Runtime-Authorization"),
+        })
+        if self.path != "/newmoi/workspaces/workspace%201/files/file%2F1":
+            self.send_error(404)
+            return
+        self.send_response(204)
+        self.end_headers()
+
 
 class RuntimeArtifactTest(unittest.TestCase):
     @classmethod
@@ -126,7 +139,13 @@ class RuntimeArtifactTest(unittest.TestCase):
         self.addCleanup(stream.close)
         self.assertEqual(b"file bytes", stream.read())
 
-        upload, image_request, download = _RuntimeArtifactHandler.requests
+        catalog.delete_workspace_file("file/1")
+
+        upload, image_request, download, deletion = _RuntimeArtifactHandler.requests
+        self.assertEqual("DELETE", deletion["method"])
+        self.assertEqual("/newmoi/workspaces/workspace%201/files/file%2F1", deletion["path"])
+        self.assertEqual("workspace 1", deletion["workspace_id"])
+        self.assertEqual("Bearer runtime-proof", deletion["runtime_authorization"])
         self.assertEqual("POST", upload["method"])
         self.assertEqual("workspace 1", upload["workspace_id"])
         self.assertEqual("Bearer runtime-proof", upload["runtime_authorization"])

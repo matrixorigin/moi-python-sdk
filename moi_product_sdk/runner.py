@@ -4,6 +4,7 @@ from google.protobuf import json_format
 
 from ._proto.product.agent_pb2 import AgentRunner, RunnerCreateRequest
 from .client import WorkspaceScopedService, _path_id, _product_message
+from .client_error_codes import ERR_RESPONSE_INVALID
 from .errors import Error
 
 
@@ -22,7 +23,7 @@ class RunnerService(WorkspaceScopedService):
     def list(self) -> list[AgentRunner]:
         data = self._request("GET", "/agent-runners")
         if not isinstance(data, list):
-            raise Error("ErrResponseInvalid", "runner list data must be an array")
+            raise Error(ERR_RESPONSE_INVALID, "runner list data must be an array")
         return [_product_message(item, AgentRunner(), "runner data") for item in data]
 
     def get(self, runner_id: str) -> AgentRunner:

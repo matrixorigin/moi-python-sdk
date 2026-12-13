@@ -26,6 +26,6 @@ class MissingRouteContractTest(unittest.TestCase):
 
     def test_nested_error_fields(self):
         got = _parse_error(403, '{"error":{"code":"actor_not_linked","message":"账号尚未关联","request_id":"owner","retryable":false}}'.encode())
-        self.assertEqual((got.code, got.message, got.request_id, got.details), ("actor_not_linked", "账号尚未关联", "owner", {"retryable": "false"}))
+        self.assertEqual((got.code, got.message, got.request_id, got.details), ("actor_not_linked", "账号尚未关联", "", {"request_id": "owner", "retryable": "false"}))
         got = _parse_error(401, b'{"error":{"code":-32001,"message":"Denied"}}')
         self.assertEqual((got.code, got.message), ("-32001", "Denied"))

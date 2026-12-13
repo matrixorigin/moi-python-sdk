@@ -69,13 +69,22 @@ message WorkspaceMember {
   repeated WorkspaceMemberTag tag_list = 9;
   string iam_user_id = 10 [json_name = "iam_user_id"];
   string github_login = 11 [json_name = "github_login"];
-  repeated string allowed_actions = 12 [json_name = "allowed_actions"];
+  reserved 12;
+  reserved "allowed_actions";
   // Present only for deletion_incomplete rows in the member management list.
   WorkspaceMemberDeletion deletion = 13;
 }
 
 message WorkspaceMemberInviteResult {
   string id = 1;
+}
+
+// Read-only enterprise SSO invitation account resolution: POST /user/resolve.
+// Only an existing active UC identity is required; no canonical user ID is
+// included because the search deliberately creates no identity or membership.
+message WorkspaceMemberResolveResult {
+  string account = 1;
+  string display_name = 2;
 }
 
 message WorkspaceInvitationAcceptResult {
@@ -92,6 +101,10 @@ message CurrentWorkspaceMember {
   string name = 2;
   string status = 3;
   bool reserved = 4;
+  // UC account contact attributes; empty when the account does not provide them.
+  string email = 5;
+  string mobile_number = 6;
+  bool email_verified = 7;
 }
 
 message WorkspaceIAMRoleOption {
@@ -136,45 +149,13 @@ message WorkspaceIAMCapabilities {
   repeated string unsupported_capability_ids = 6;
 }
 
-// Compact /user/info projection. Field numbers retain the original nested wire contract.
-message WorkspaceIAMBootstrapRoleOption {
-  reserved 3, 5;
-  reserved "lifecycle_state", "system_role";
-  string role_id = 1;
-  string role_name = 2;
-  int64 lifecycle_version = 4;
-  bool selectable = 6;
-  string disabled_reason = 7;
-}
-
+// /user/info returns the role used by the session. Role choices are read via /iam/me/roles.
 message WorkspaceIAMBootstrapPrincipalContext {
-  reserved 7 to 10;
-  reserved "schema_version", "capability_version", "request_id", "trace_id";
-  repeated WorkspaceIAMBootstrapRoleOption roles = 1;
-  string default_role_id = 2;
-  int64 default_role_version = 3;
+  reserved 1 to 3, 7 to 10;
+  reserved "roles", "default_role_id", "default_role_version", "schema_version", "capability_version", "request_id", "trace_id";
   string explicit_role_id = 4;
   string effective_role_id = 5;
   string role_context_status = 6;
-}
-
-message WorkspaceIAMBootstrapCapability {
-  reserved 2, 3;
-  reserved "action_id", "resource_type";
-  string capability_id = 1;
-  string reason_code = 4;
-  bool allowed = 5;
-  bool all_resources = 6;
-  repeated string resource_ids = 7;
-}
-
-message WorkspaceIAMBootstrapCapabilities {
-  reserved 2;
-  reserved "capability_version";
-  string effective_role_id = 1;
-  string request_id = 3;
-  string trace_id = 4;
-  repeated WorkspaceIAMBootstrapCapability items = 5;
 }
 
 message CurrentWorkspacePrincipalResult {
@@ -183,7 +164,8 @@ message CurrentWorkspacePrincipalResult {
   bool is_admin = 3;
   CurrentWorkspaceMember user_info = 4;
   WorkspaceIAMBootstrapPrincipalContext iam_context = 5;
-  WorkspaceIAMBootstrapCapabilities iam_capabilities = 6;
+  reserved 6;
+  reserved "iam_capabilities";
   string iam_snapshot_version = 7;
 }
 
@@ -200,4 +182,20 @@ message WorkspaceCreationJob {
 }
 message WorkspaceCreationsResult {
   repeated WorkspaceCreationJob creations = 1;
+}
+
+// Page-level decisions for the explicit decisions view of /iam/me/capabilities.
+message WorkspaceIAMCapabilityDecision {
+  string capability_id = 1;
+  string reason_code = 4;
+  bool allowed = 5;
+}
+
+message WorkspaceIAMCapabilityDecisions {
+  string effective_role_id = 1;
+  string capability_version = 2;
+  string request_id = 3;
+  string trace_id = 4;
+  repeated WorkspaceIAMCapabilityDecision items = 5;
+  repeated string unsupported_capability_ids = 6;
 }
