@@ -1,0 +1,117 @@
+name: Sync release to main
+
+on:
+  release:
+    types: [published]
+  schedule:
+    # Reconcile from the default branch even when a release tag has no workflow.
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check the update without pushing a branch or opening a pull request
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-release-to-main
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.event_name != 'release' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Sync the latest stable release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+          DRY_RUN: ${{ inputs.dry_run == true }}
+        run: |
+          set -euo pipefail
+
+          tag=$(gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" |
+            jq -r '[.[][] | select(.draft == false and .prerelease == false) | .tag_name
+              | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))]
+              | max_by(ltrimstr("v") | split(".") | map(tonumber)) // empty')
+          if [[ -z "$tag" ]]; then
+            echo "No published stable release found."
+            exit 0
+          fi
+
+          release_branch="release/$tag"
+          sync_branch="release-sync/$tag"
+          for branch in "$release_branch" "$sync_branch"; do
+            existing_pr=$(gh api --method GET "repos/$GH_REPO/pulls" \
+              -f state=all -f base="$BASE_BRANCH" -f "head=${GH_REPO%%/*}:$branch" \
+              --jq '.[0].html_url // empty')
+            if [[ -n "$existing_pr" ]]; then
+              echo "A pull request already tracks $tag: $existing_pr"
+              exit 0
+            fi
+          done
+
+          git fetch --no-tags origin "refs/tags/$tag"
+          release_commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+          if git merge-base --is-ancestor "$release_commit" HEAD; then
+            echo "$tag is already in $BASE_BRANCH."
+            exit 0
+          fi
+
+          # Apply only the changes in the published snapshot. Preserve settings,
+          # workflows, and other GitHub configuration from the default branch.
+          patch_file=$(mktemp)
+          trap 'rm -f "$patch_file"' EXIT
+          git diff --binary "$release_commit^" "$release_commit" -- . ':(exclude,top).github' > "$patch_file"
+          if [[ ! -s "$patch_file" ]]; then
+            echo "$tag has no content changes to sync."
+            exit 0
+          fi
+          if ! git apply --3way --index "$patch_file"; then
+            echo "::error::The release changes conflict with $BASE_BRANCH. Resolve the conflicts in a manual sync PR."
+            exit 1
+          fi
+          if git diff --cached --quiet; then
+            echo "The release content is already in $BASE_BRANCH."
+            exit 0
+          fi
+          git diff --cached --stat
+          if [[ "$DRY_RUN" == true ]]; then
+            echo "Dry run for $tag completed."
+            exit 0
+          fi
+
+          remote_ref="refs/heads/$sync_branch"
+          remote_branch=$(git ls-remote --heads origin "$remote_ref")
+          if [[ -n "$remote_branch" ]]; then
+            git fetch --no-tags origin "$remote_ref"
+            if [[ $(git rev-parse 'FETCH_HEAD^{tree}') != "$(git write-tree)" ]]; then
+              echo "::error::$sync_branch already exists with different content. Check the branch before retrying."
+              exit 1
+            fi
+          else
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "release: sync $tag to $BASE_BRANCH"
+            gh auth setup-git
+            git push "--force-with-lease=$remote_ref:" origin "HEAD:$remote_ref"
+          fi
+
+          printf -v pr_body 'Syncs the content changes from [%s](https://github.com/%s/releases/tag/%s) (`%s`) to `%s`. The GitHub configuration on the default branch is preserved. Review the changes and record the public installation check before merging.' \
+            "$tag" "$GH_REPO" "$tag" "$release_commit" "$BASE_BRANCH"
+          gh pr create --repo "$GH_REPO" --base "$BASE_BRANCH" --head "$sync_branch" \
+            --title "release: sync $tag to $BASE_BRANCH" --body "$pr_body"
