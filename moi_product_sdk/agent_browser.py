@@ -4,6 +4,7 @@ import json
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from .client_error_codes import ERR_RESPONSE_INVALID
 from .errors import Error
 
 
@@ -39,7 +40,7 @@ class RuntimeBrowser:
             return RuntimeBrowserFrame(text=True, data=data.encode("utf-8"))
         if isinstance(data, bytes):
             return RuntimeBrowserFrame(text=False, data=data)
-        raise Error("ErrResponseInvalid", "runtime browser frame must be text or binary")
+        raise Error(ERR_RESPONSE_INVALID, "runtime browser frame must be text or binary")
 
 
 class AgentBrowser:
@@ -58,18 +59,18 @@ class AgentBrowser:
     def receive(self) -> tuple[dict[str, Any], bytes | None]:
         payload = self._connection.recv(timeout=self._timeout)
         if not isinstance(payload, str):
-            raise Error("ErrResponseInvalid", "browser event must be text")
+            raise Error(ERR_RESPONSE_INVALID, "browser event must be text")
         try:
             event = json.loads(payload)
         except ValueError as exc:
-            raise Error("ErrResponseInvalid", "browser event must be valid JSON") from exc
+            raise Error(ERR_RESPONSE_INVALID, "browser event must be valid JSON") from exc
         if not isinstance(event, dict):
-            raise Error("ErrResponseInvalid", "browser event must be an object")
+            raise Error(ERR_RESPONSE_INVALID, "browser event must be an object")
         image = None
         if event.get("type") == "frame":
             image = self._connection.recv(timeout=self._timeout)
             if not isinstance(image, bytes):
-                raise Error("ErrResponseInvalid", "browser frame image must be binary")
+                raise Error(ERR_RESPONSE_INVALID, "browser frame image must be binary")
         return event, image
 
     def acknowledge(self, seq: int) -> None:

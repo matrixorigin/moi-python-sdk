@@ -48,10 +48,21 @@ def export_task_files_options(body):
 
 
 class ConnectorOptionsHTTPContractTest(unittest.TestCase):
+    def test_preview_header_range_option(self):
+        scenario = {
+            "operation": "preview-file", "method": "POST", "path": "/newmoi/connectors/file/preview",
+            "input": {"connector_id": "conn-1", "uri": "file.xlsx", "column_name_row_end": 2, "sheets_only": True},
+            "request": {"connector_id": "conn-1", "uri": "file.xlsx", "columnNameRowEnd": 2, "sheets_only": True},
+            "response": {"code": "OK", "msg": "success", "data": {"rows": [], "sheets": []}},
+            "status": 200,
+        }
+        self.enterContext(loopback_proxy_environment())
+        self._run_scenario(scenario)
+
     def test_shared_http_contracts(self):
         self.enterContext(loopback_proxy_environment())
         for fixture_name in ("connector_options_http_contract.json", "connector_core_http_contract.json", "connector_structured_http_contract.json", "connector_rest_http_contract.json", "import_export_lifecycle_http_contract.json"):
-            fixture = Path(__file__).resolve().parents[2] / "go-sdk" / "testdata" / fixture_name
+            fixture = Path(__file__).resolve().parents[1] / "testdata" / fixture_name
             for scenario in json.loads(fixture.read_text(encoding="utf-8")):
                 with self.subTest(scenario=scenario["name"]):
                     self._run_scenario(scenario)
@@ -110,6 +121,10 @@ class ConnectorOptionsHTTPContractTest(unittest.TestCase):
                 options.append(sdk.with_connector_preview_row_start(input_value["row_start"]))
             if "column_name_row" in input_value:
                 options.append(sdk.with_connector_preview_column_name_row(input_value["column_name_row"]))
+            if "column_name_row_end" in input_value:
+                options.append(sdk.with_connector_preview_column_name_row_end(input_value["column_name_row_end"]))
+            if "sheets_only" in input_value:
+                options.append(sdk.with_connector_preview_sheets_only(input_value["sheets_only"]))
             if "csv" in input_value:
                 csv = input_value["csv"]
                 options.append(sdk.with_connector_preview_csv(csv["separator"], csv["delimiter"], csv["isEscape"]))

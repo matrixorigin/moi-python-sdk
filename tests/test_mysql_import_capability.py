@@ -16,6 +16,20 @@ class MysqlImportCapabilityTest(unittest.TestCase):
         with patch.object(service, "_connector_post", return_value={"capability_profile_hash": "proof"}):
             self.assertFalse(service.structured_source_capability("connector", "mysql", "source", "items").mysql_cdc_available)
 
+    def test_table_specific_mode_options_are_available_on_the_typed_result(self):
+        service = sdk.Client("http://localhost", sdk.with_api_key("key")).connectors("workspace")
+        modes = [
+            {"run_mode": "periodic", "sync_strategy": "incremental", "available": True,
+             "configurable_watermark_order": True, "lookback_watermark_types": ["datetime"]},
+            {"run_mode": "realtime", "available": False},
+        ]
+        with patch.object(service, "_connector_post", return_value={"database_import_modes": modes}):
+            periodic, realtime = service.structured_source_capability("connector", "mysql", "source", "items").database_import_modes
+        self.assertTrue(periodic.configurable_watermark_order)
+        self.assertEqual(list(periodic.lookback_watermark_types), ["datetime"])
+        self.assertTrue(realtime.HasField("available"))
+        self.assertFalse(realtime.available)
+
     def test_invalid_capability_type_is_a_protocol_failure(self):
         service = sdk.Client("http://localhost", sdk.with_api_key("key")).connectors("workspace")
         for value in ("true", 1, {}, []):

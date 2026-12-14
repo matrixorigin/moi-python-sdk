@@ -56,9 +56,9 @@ class SDK19808HTTPTest(unittest.TestCase):
         self.assertEqual((role_audit.next_cursor, role_audit.trace_id), ("role-next", "trace-1"))
         user_audit = iam.user_audit_events("user/1")
         self.assertEqual((user_audit.events[0].summary[0].value, user_audit.next_cursor), ("7", "user-next"))
-        changed = iam.set_default_role(sdk.IAMSetDefaultRoleRequest(target_role_id="8", expected_default_role_version=0, request_id="set-1"))
+        changed = iam.set_default_role(sdk.IAMSetDefaultRoleRequest(target_role_id="8", request_id="set-1"))
         self.assertEqual((changed.default_role_id, changed.default_role_version, changed.idempotent_replay), ("8", 1, True))
-        self.assertEqual(_ProductHandler.requests[-1][2], {"target_role_id": "8", "expected_default_role_version": 0, "request_id": "set-1"})
+        self.assertEqual(_ProductHandler.requests[-1][2], {"target_role_id": "8", "request_id": "set-1"})
         for _method, _path, _body, headers in _ProductHandler.requests:
             self.assertEqual(headers["x-workspace-id"], "ws/1")
             self.assertEqual(headers["x-moi-role-id"], "7")

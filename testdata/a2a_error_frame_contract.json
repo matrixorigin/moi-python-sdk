@@ -1,0 +1,85 @@
+[
+  {
+    "name": "owner error is preserved",
+    "frame": {"jsonrpc": "2.0", "id": "request", "error": {"code": -32005, "message": "denied", "data": {"reason": "OWNER_DENIED"}}},
+    "expected_code": "-32005",
+    "expected_message": "denied",
+    "expected_data": {"reason": "OWNER_DENIED"}
+  },
+  {
+    "name": "wrong JSON-RPC version",
+    "frame": {"jsonrpc": "1.0", "id": "request", "error": {"code": -32005, "message": "denied"}},
+    "expected_code": "ErrResponseInvalid"
+  },
+  {
+    "name": "missing JSON-RPC version",
+    "frame": {"id": "request", "error": {"code": -32005, "message": "denied"}},
+    "expected_code": "ErrResponseInvalid",
+    "sse_only": true
+  },
+  {
+    "name": "missing id",
+    "frame": {"jsonrpc": "2.0", "error": {"code": -32005, "message": "denied"}},
+    "expected_code": "ErrResponseInvalid"
+  },
+  {
+    "name": "result and error coexist",
+    "frame": {"jsonrpc": "2.0", "id": "request", "result": {}, "error": {"code": -32005, "message": "denied"}},
+    "expected_code": "ErrResponseInvalid"
+  },
+  {
+    "name": "missing code",
+    "frame": {"jsonrpc": "2.0", "id": "request", "error": {"message": "denied"}},
+    "expected_code": "ErrResponseInvalid"
+  },
+  {
+    "name": "null code",
+    "frame": {"jsonrpc": "2.0", "id": "request", "error": {"code": null, "message": "denied"}},
+    "expected_code": "ErrResponseInvalid"
+  },
+  {
+    "name": "fractional code",
+    "frame": {"jsonrpc": "2.0", "id": "request", "error": {"code": 1.5, "message": "denied"}},
+    "expected_code": "ErrResponseInvalid"
+  },
+  {
+    "name": "boolean code",
+    "frame": {"jsonrpc": "2.0", "id": "request", "error": {"code": true, "message": "denied"}},
+    "expected_code": "ErrResponseInvalid"
+  },
+  {
+    "name": "string code",
+    "frame": {"jsonrpc": "2.0", "id": "request", "error": {"code": "-32005", "message": "denied"}},
+    "expected_code": "ErrResponseInvalid"
+  },
+  {
+    "name": "zero success code",
+    "frame": {"jsonrpc": "2.0", "id": "request", "error": {"code": 0, "message": "denied"}},
+    "expected_code": "ErrResponseInvalid"
+  },
+  {
+    "name": "HTTP success code",
+    "frame": {"jsonrpc": "2.0", "id": "request", "error": {"code": 200, "message": "denied"}},
+    "expected_code": "ErrResponseInvalid"
+  },
+  {
+    "name": "missing message",
+    "frame": {"jsonrpc": "2.0", "id": "request", "error": {"code": -32005}},
+    "expected_code": "ErrResponseInvalid"
+  },
+  {
+    "name": "null message",
+    "frame": {"jsonrpc": "2.0", "id": "request", "error": {"code": -32005, "message": null}},
+    "expected_code": "ErrResponseInvalid"
+  },
+  {
+    "name": "empty message",
+    "frame": {"jsonrpc": "2.0", "id": "request", "error": {"code": -32005, "message": ""}},
+    "expected_code": "ErrResponseInvalid"
+  },
+  {
+    "name": "blank message",
+    "frame": {"jsonrpc": "2.0", "id": "request", "error": {"code": -32005, "message": " \t\n"}},
+    "expected_code": "ErrResponseInvalid"
+  }
+]

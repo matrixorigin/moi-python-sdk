@@ -14,7 +14,7 @@ from loopback_http import loopback_proxy_environment
 class AgentSkillConfirmationHTTPContractTest(unittest.TestCase):
     def test_shared_typed_http_contracts(self):
         self.enterContext(loopback_proxy_environment())
-        fixture = Path(__file__).resolve().parents[2] / "go-sdk/testdata/agent_skill_confirmation_http_contract.json"
+        fixture = Path(__file__).resolve().parents[1] / "testdata/agent_skill_confirmation_http_contract.json"
         for scenario in json.loads(fixture.read_text(encoding="utf-8")):
             with self.subTest(scenario=scenario["name"]):
                 self._run_scenario(scenario)

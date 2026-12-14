@@ -12,6 +12,7 @@ from loopback_http import loopback_proxy_environment
 
 
 SINGLE_RESULT_TYPES = {
+    "admin-delete": sdk.ComputeDeleteAcknowledgement,
     "admin-preflight-delete": sdk.ComputeDeletePreflightResult,
     "preflight-delete": sdk.ComputeDeletePreflightResult,
     "admin-resume": sdk.ComputeResource,
@@ -34,7 +35,7 @@ def call_compute(service, scenario):
         for key, values in sorted(scenario.get("query", {}).items())
     )
     if operation == "admin-delete":
-        return service.admin_delete(resource_id, *options)
+        return service.admin_delete_with_acknowledgement(resource_id, *options)
     if operation == "admin-preflight-delete":
         return service.admin_preflight_delete(resource_id)
     if operation == "admin-resume":
@@ -80,7 +81,7 @@ class ComputeRemainingHTTPContractTest(unittest.TestCase):
     def assert_typed_result(self, result, scenario):
         operation = scenario["operation"]
         data = scenario["response"]["data"]
-        if operation in {"admin-delete", "delete"}:
+        if operation == "delete":
             self.assertIsNone(result)
             return
         if operation in {"admin-runtime", "runtime"}:
@@ -117,7 +118,7 @@ class ComputeRemainingHTTPContractTest(unittest.TestCase):
 
     def test_typed_compute_routes(self):
         self.enterContext(loopback_proxy_environment())
-        path = pathlib.Path(__file__).resolve().parents[2] / "go-sdk" / "testdata" / "compute_remaining_http_contract.json"
+        path = pathlib.Path(__file__).resolve().parents[1] / "testdata" / "compute_remaining_http_contract.json"
         cases = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(len(cases), 20)
         current = {}

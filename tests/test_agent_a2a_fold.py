@@ -3,8 +3,10 @@ import threading
 import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 import moi_product_sdk as sdk
+from moi_product_sdk.client import _parse_error
 from loopback_http import loopback_proxy_environment
 
 # Wire contract frozen by matrixflow#16009 T1: message/send answers with a
@@ -48,6 +50,12 @@ def _sse_heartbeat(handler):
     handler.wfile.flush()
 
 
+def _sse_error_frame(handler, request_id, code, message):
+    payload = json.dumps({"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}, separators=(",", ":"))
+    handler.wfile.write(f"event: message\ndata: {payload}\n\n".encode("utf-8"))
+    handler.wfile.flush()
+
+
 class _A2AHandler(BaseHTTPRequestHandler):
     config: dict = {}
 
@@ -85,6 +93,9 @@ class _A2AHandler(BaseHTTPRequestHandler):
                 return
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
+            request_id = self.__class__.config.get("stream_request_id")
+            if request_id:
+                self.send_header("X-Request-ID", request_id)
             self.end_headers()
             try:
                 self.__class__.config["stream_script"](self, params.get("afterSeq") or 0)
@@ -185,6 +196,74 @@ class AgentA2AFoldTest(unittest.TestCase):
                     "model": "model-1",
                     "agent_code": "explore",
                 }])
+
+    def test_error_frames_match_shared_strict_contract(self):
+        fixture = Path(__file__).resolve().parents[1] / "testdata" / "a2a_error_frame_contract.json"
+        cases = json.loads(fixture.read_text(encoding="utf-8"))
+        service = self._agent().service()
+        for case in cases:
+            with self.subTest(case=case["name"]):
+                raw = json.dumps(case["frame"], separators=(",", ":")).encode()
+                if not case.get("sse_only"):
+                    http_failure = _parse_error(403, raw, "header-request")
+                    self.assertEqual((http_failure.code, http_failure.status, http_failure.request_id),
+                                     (case["expected_code"], 403, "header-request"))
+                with self.assertRaises(sdk.Error) as raised:
+                    service._a2a_stream_frame("task-1", raw.decode())
+                failure = raised.exception
+                self.assertEqual((failure.code, failure.status, failure.request_id),
+                                 (case["expected_code"], 0, ""))
+                self.assertEqual(failure.details, {"task_id": "task-1"})
+                self.assertTrue(failure.message)
+                if case["expected_code"] != "ErrResponseInvalid":
+                    self.assertEqual(failure.message, case["expected_message"])
+                    self.assertEqual(failure.data, case["expected_data"])
+
+    def test_stream_error_frame_after_heartbeat_preserves_http_metadata(self):
+        def script(handler, after_seq):
+            _sse_heartbeat(handler)
+            request_id = _A2AHandler.config["requests"][-1].get("id")
+            _sse_error_frame(handler, request_id, -32001, "task projection lost")
+
+        _A2AHandler.config.update(
+            send_result=_task("task-1", "working", 1),
+            get_results=[_task("task-1", "completed", 3)],
+            stream_script=script,
+            stream_request_id="stream-request-id",
+        )
+        with self.assertRaises(sdk.Error) as raised:
+            self._agent().send_text(sdk.AgentTextMessage("show revenue", "msg-1"))
+        failure = raised.exception
+        self.assertEqual((failure.code, failure.status, failure.request_id), ("-32001", 200, "stream-request-id"))
+        self.assertEqual(failure.details, {"task_id": "task-1"})
+        self.assertEqual(self._methods(), ["message/send", "tasks/resubscribe"])
+
+    def test_invalid_stream_frames_after_heartbeat_preserve_http_metadata(self):
+        frames = (
+            '{"jsonrpc":',
+            '{"error":{"code":-32001,"message":"task projection lost"}}',
+        )
+        for frame in frames:
+            with self.subTest(frame=frame):
+                self._reset_wire()
+
+                def script(handler, after_seq):
+                    _sse_heartbeat(handler)
+                    handler.wfile.write(f"event: message\ndata: {frame}\n\n".encode("utf-8"))
+                    handler.wfile.flush()
+
+                _A2AHandler.config.update(
+                    send_result=_task("task-1", "working", 1),
+                    stream_script=script,
+                    stream_request_id="stream-request-id",
+                )
+                with self.assertRaises(sdk.Error) as raised:
+                    self._agent().send_text(sdk.AgentTextMessage("show revenue", "msg-1"))
+                failure = raised.exception
+                self.assertEqual((failure.code, failure.status, failure.request_id),
+                                 ("ErrResponseInvalid", 200, "stream-request-id"))
+                self.assertEqual(failure.details, {"task_id": "task-1"})
+                self.assertEqual(self._methods(), ["message/send", "tasks/resubscribe"])
 
     def test_send_text_wait_budget_outlives_request_timeout(self):
         # The follow is bounded by with_a2a_wait_timeout (default 600s), not by

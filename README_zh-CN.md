@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-在 Python 应用中通过 MatrixOne Intelligence（MOI）5.x AI Studio 产品 API 管理工作区、Catalog 和文件、工作流、知识库、SQL 及智能体。请求沿用服务端的工作区与角色权限。
+在 Python 应用中通过 MatrixOne Intelligence（MOI）AI Studio 产品 API 管理工作区、Catalog 和文件、工作流、知识库、SQL 及智能体。请求沿用服务端的工作区与角色权限。
 
 ## 环境要求与安装
 
@@ -17,7 +17,7 @@ python -m pip install moi-product-sdk
 python -c "from importlib.metadata import version; import moi_product_sdk; print(version('moi-product-sdk'))"
 ```
 
-如需安装此版本，请运行 `python -m pip install moi-product-sdk==5.2.3`。其他可用版本见 [PyPI 发布历史](https://pypi.org/project/moi-product-sdk/#history)。[GitHub v5.2.3 Release](https://github.com/matrixorigin/moi-python-sdk/releases/tag/v5.2.3)提供源码快照和校验清单，安装包的可用版本以 PyPI 为准。
+可用版本见 [PyPI](https://pypi.org/project/moi-product-sdk/)。
 
 ## 认证与最小示例
 
@@ -50,7 +50,7 @@ PAT 标识账号。工作区请求默认使用服务端的 Default Role，也可
 
 ## 版本兼容性与许可证
 
-Python SDK 5.2.3 面向 MOI 5.2.3 的 AI Studio API（`/v5`）。使用其他 MOI 版本时，请按部署说明选择匹配的制品。
+支持的 MOI 版本见[发布说明](https://github.com/matrixorigin/moi-python-sdk/releases)或部署文档。
 
 [旧版 Catalog SDK](https://github.com/matrixorigin/moi-python-sdk/tree/legacy) 面向 MOI 4.0，使用 `moi-python-sdk`、`moi` 和 `RawClient` / `SDKClient`。迁移到 MOI 5.x 时，请改用 Product SDK 的安装包、导入名、API 地址与客户端方法，并重新验证各业务调用。
 

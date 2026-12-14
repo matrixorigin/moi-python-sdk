@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import threading
 import unittest
+from unittest.mock import patch
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -13,7 +14,7 @@ from loopback_http import loopback_proxy_environment
 class WebappPublicHTTPContractTest(unittest.TestCase):
     def test_shared_http_contracts(self):
         self.enterContext(loopback_proxy_environment())
-        cases = json.loads(Path("../go-sdk/testdata/webapp_public_http_contract.json").read_text())
+        cases = json.loads((Path(__file__).resolve().parents[1] / "testdata/webapp_public_http_contract.json").read_text())
         for scenario in cases:
             with self.subTest(scenario=scenario["name"]):
                 self._run_scenario(scenario)
@@ -140,6 +141,18 @@ class WebappPublicHTTPContractTest(unittest.TestCase):
         self.assertEqual(observed["probe"], "preserved")
         self.assertEqual(observed["accept"], "text/event-stream" if operation == "a2a-stream" else "application/json")
         self.assertEqual(observed["content_type"], "application/json" if "body" in scenario["input"] else None)
+
+    def test_fork_conversation_uses_public_route(self):
+        service = sdk.Client("http://localhost/newmoi", sdk.with_api_key("unused-product-key")).webapp()
+        body = {"request_id": "request-1", "source_message_id": "message-1", "title": "Forked answer"}
+        expected = {"conversation_id": "conversation/2", "title": "Forked answer", "updated_at": "2026-11-10T01:02:03Z"}
+        with patch.object(service, "_request", return_value=expected) as transport:
+            result = service.fork_conversation("conversation/1", body, sdk.with_query_param("webapp", "agent-1"))
+            self.assertEqual(transport.call_count, 1)
+            args = transport.call_args.args
+            self.assertEqual(args[:3], ("POST", "/public/webapp/conversations/conversation%2F1/forks", body))
+            self.assertEqual(len(args[3]), 1)
+            self.assertEqual(result, expected)
 
     @staticmethod
     def _expects_error(scenario):

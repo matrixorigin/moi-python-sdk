@@ -83,10 +83,10 @@ class FrontendMissingContractTest(unittest.TestCase):
             self.client.account().reward_center_invitations,
         )
         for action in actions:
-            failure = urllib.error.HTTPError("http://localhost/newmoi", 403, "failure", {"X-Request-ID": "request-id"}, io.BytesIO(json.dumps({"code": "SANDBOX_FORBIDDEN", "msg": "无访问权限", "data": None}).encode()))
+            failure = urllib.error.HTTPError("http://localhost/newmoi", 403, "failure", {"X-Request-ID": "request-id"}, io.BytesIO(json.dumps({"code": "ErrSandboxForbidden", "msg": "无访问权限", "data": None}).encode()))
             with patch("urllib.request.urlopen", side_effect=failure), self.assertRaises(sdk.Error) as raised:
                 action()
-            self.assertEqual((raised.exception.status, raised.exception.code, raised.exception.message, raised.exception.request_id), (403, "SANDBOX_FORBIDDEN", "无访问权限", "request-id"))
+            self.assertEqual((raised.exception.status, raised.exception.code, raised.exception.message, raised.exception.request_id), (403, "ErrSandboxForbidden", "无访问权限", "request-id"))
 
 
 if __name__ == "__main__":

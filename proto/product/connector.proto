@@ -6,6 +6,21 @@ import "google/protobuf/struct.proto";
 
 option go_package = "github.com/matrixorigin/moi-go-sdk/v5/product";
 
+// Table-level options returned to every client of connector import.
+message ConnectorImportModeCapability {
+  string run_mode = 1 [json_name = "run_mode"];
+  string sync_strategy = 2 [json_name = "sync_strategy"];
+  optional bool available = 3;
+  repeated string reason_codes = 4 [json_name = "reason_codes"];
+  repeated string realtime_start_modes = 5 [json_name = "realtime_start_modes"];
+  bool configurable_watermark_order = 6 [json_name = "configurable_watermark_order"];
+  repeated string lookback_watermark_types = 7 [json_name = "lookback_watermark_types"];
+  bool row_limit_without_stable_key = 8 [json_name = "row_limit_without_stable_key"];
+  bool map_all_source_primary_keys = 9 [json_name = "map_all_source_primary_keys"];
+  string reader = 10;
+  string reader_name = 11 [json_name = "reader_name"];
+}
+
 message DBListDatabasesResult {
   repeated string databases = 1;
 }
@@ -15,6 +30,34 @@ message ConnectorValidateResult {
   // Preserve an explicit negative validation outcome when SDK clients serialize
   // the response again; an absent result is distinct from valid=false.
   optional bool valid = 1;
+}
+
+message ConnectorJDBCInspectRequest {
+  string catalog = 1;
+  string schema = 2;
+  string table = 3;
+}
+
+message ConnectorJDBCInspection {
+  message Table {
+    string catalog = 1;
+    string schema = 2;
+    string name = 3;
+    string kind = 4;
+  }
+
+  message Column {
+    string table = 1;
+    string name = 2;
+    int32 jdbc_type = 3 [json_name = "jdbc_type"];
+    string native_type = 4 [json_name = "native_type"];
+    int32 precision = 5;
+    int32 scale = 6;
+  }
+
+  repeated Table tables = 1;
+  repeated Column columns = 2;
+  string database_product_name = 3 [json_name = "database_product_name"];
 }
 
 message RESTSourceField {
@@ -81,7 +124,8 @@ message Connector {
   repeated string related_task_ids = 8 [json_name = "related_task_ids"];
   repeated int32 usage_type = 9 [json_name = "usage_type"];
   google.protobuf.Struct config = 10;
-  repeated string allowed_actions = 11 [json_name = "allowed_actions"];
+  reserved 11;
+  reserved "allowed_actions";
 }
 
 message ConnectorListResult {
@@ -132,6 +176,9 @@ message PreviewRow {
   repeated string column_values = 3 [json_name = "columnValues"];
   string char_number = 4 [json_name = "charNumber"];
   string char_column_name = 5 [json_name = "charColumnName"];
+  string suggested_type = 6;
+  repeated int32 suggested_precision = 7;
+  string suggestion_reason = 8;
 }
 
 message PreviewSheet {
@@ -220,7 +267,10 @@ message ImportTask {
   string target_path_state = 44 [json_name = "target_path_state"];
   string target_path_error_code = 45 [json_name = "target_path_error_code"];
   string target_path_error_summary = 46 [json_name = "target_path_error_summary"];
-  repeated string allowed_actions = 47 [json_name = "allowed_actions"];
+  string connector_edit_version = 48 [json_name = "connector_edit_version"];
+  bool connector_edit_pending = 49 [json_name = "connector_edit_pending"];
+  reserved 47;
+  reserved "allowed_actions";
 }
 
 // Workspace counts after data_task.read filtering, without task enrichment.
@@ -288,17 +338,73 @@ message ImportTaskRun {
   string manifest_uri = 18 [json_name = "manifest_uri"];
   string manifest_digest = 19 [json_name = "manifest_digest"];
   string checkpoint_json = 20 [json_name = "checkpoint_json"];
+  bool file_load_detail_available = 21 [json_name = "file_load_detail_available"];
+  optional int64 published_rows = 22 [json_name = "published_rows"];
+  optional string file_load_status = 23 [json_name = "file_load_status"];
+}
+
+// Progress for one batch of a staged Flink connector import.
+message ConnectorImportFileStage {
+  string status = 1;
+  optional int64 files = 2;
+  optional int64 rows = 3;
+  optional int64 bytes = 4;
+  optional int64 source_rows = 5 [json_name = "source_rows"];
+  optional int64 total_files = 6 [json_name = "total_files"];
+  optional int64 total_rows = 7 [json_name = "total_rows"];
+  string current_file_id = 8 [json_name = "current_file_id"];
+  optional int64 current_file_number = 9 [json_name = "current_file_number"];
+  string current_file_started_at = 10 [json_name = "current_file_started_at"];
+  string observed_at = 11 [json_name = "observed_at"];
+}
+
+message ConnectorImportFileError {
+  string code = 1;
+  string message = 2;
+  string phase = 3;
+  string request_id = 4 [json_name = "request_id"];
+  string operation = 5;
+  string file_id = 6 [json_name = "file_id"];
+  string sql_state = 7 [json_name = "sql_state"];
+  string driver_code = 8 [json_name = "driver_code"];
+  int64 file_ordinal = 9 [json_name = "file_ordinal"];
+  int32 http_status = 10 [json_name = "http_status"];
+  optional int64 writer_subtask = 11 [json_name = "writer_subtask"];
+  optional int64 file_sequence = 12 [json_name = "file_sequence"];
+  string observed_at = 13 [json_name = "observed_at"];
+}
+
+message ConnectorImportRunDetail {
+  string task_id = 1 [json_name = "task_id"];
+  string run_id = 2 [json_name = "run_id"];
+  string execution_id = 3 [json_name = "execution_id"];
+  int64 attempt = 4;
+  string batch_id = 5 [json_name = "batch_id"];
+  repeated string batch_ids = 6 [json_name = "batch_ids"];
+  string status = 7;
+  string current_phase = 8 [json_name = "current_phase"];
+  string source = 9;
+  string target = 10;
+  ConnectorImportFileStage file_stage = 11 [json_name = "file_stage"];
+  ConnectorImportFileStage load_stage = 12 [json_name = "load_stage"];
+  string publish_status = 13 [json_name = "publish_status"];
+  optional int64 published_rows = 14 [json_name = "published_rows"];
+  ConnectorImportFileError error = 15;
+  ConnectorImportFileError cleanup_error = 16 [json_name = "cleanup_error"];
+  repeated int64 attempts = 17;
 }
 
 message ImportTaskRunListResult {
   repeated ImportTaskRun runs = 1;
   int64 total = 2;
+  ConnectorImportRunDetail file_load_detail = 3 [json_name = "file_load_detail"];
 }
 
 // Wire SoT: moi-backend dataconn.ExportTaskItem (create + list row).
 // Create/list responses do not include creator/config/file_stats.
 message ExportTask {
-  repeated string allowed_actions = 11 [json_name = "allowed_actions"];
+  reserved 11;
+  reserved "allowed_actions";
   string id = 1;
   string name = 2;
   string connector_name = 3 [json_name = "connector_name"];
@@ -322,7 +428,8 @@ message ExportTaskTerminalEvent {
 // Wire SoT: moi-backend dataconn.ExportTaskInfo (task/info detail).
 // Info response has creator/config/file_stats and no export_source.
 message ExportTaskInfo {
-  repeated string allowed_actions = 13 [json_name = "allowed_actions"];
+  reserved 13;
+  reserved "allowed_actions";
   string id = 1;
   string name = 2;
   string creator = 3;

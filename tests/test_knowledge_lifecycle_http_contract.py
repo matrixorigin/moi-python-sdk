@@ -35,7 +35,7 @@ class KnowledgeLifecycleHTTPContractTest(unittest.TestCase):
         self._run_fixture("knowledge_governance_http_contract.json")
 
     def _run_fixture(self, fixture_name):
-        fixture = Path(__file__).resolve().parents[2] / "go-sdk" / "testdata" / fixture_name
+        fixture = Path(__file__).resolve().parents[1] / "testdata" / fixture_name
         for scenario in json.loads(fixture.read_text(encoding="utf-8")):
             with self.subTest(scenario=scenario["name"]):
                 self._run_scenario(scenario)
@@ -167,21 +167,6 @@ class KnowledgeLifecycleHTTPContractTest(unittest.TestCase):
                 )
             elif operation == "backfill-legacy-sources":
                 result = service.backfill_legacy_sources(input_value["model_id"])
-            elif operation == "search-drawings":
-                kwargs = {"drawing_number": input_value.get("drawing_number"), "query": input_value.get("query_text")}
-                if input_value.get("top_k_present"):
-                    kwargs["top_k"] = input_value["top_k"]
-                if input_value.get("filename"):
-                    kwargs["query_image_bytes"] = base64.b64decode(input_value["content_base64"])
-                    kwargs["query_image_filename"] = input_value["filename"]
-                result = service.search_drawings(input_value["knowledge_base_id"], **kwargs)
-            elif operation == "get-drawing-provenance":
-                kwargs = {}
-                if input_value.get("page_number_present"):
-                    kwargs["page_number"] = input_value["page_number"]
-                result = service.get_drawing_provenance(
-                    input_value["knowledge_base_id"], input_value["source_file_id"], **kwargs
-                )
             elif operation == "list-entries":
                 result = service.list_entries(input_value["model_id"], *query)
             elif operation == "create-entry":
@@ -253,6 +238,11 @@ class KnowledgeLifecycleHTTPContractTest(unittest.TestCase):
             elif operation == "reembed-segments":
                 base = sdk.SemanticModelSegmentBase(input_value["if_match"])
                 result = service.reembed_segments(input_value["model_id"], input_value["source_id"], base)
+            elif operation == "get-embedding-settings":
+                result = service.get_embedding_settings(input_value["model_id"])
+            elif operation == "submit-embedding-update":
+                request = sdk.KnowledgeEmbeddingUpdateRequest(**input_value["embedding_update"])
+                result = service.submit_embedding_update(input_value["model_id"], request)
             elif operation == "validate":
                 result = service.validate(input_value["model_id"])
             else:

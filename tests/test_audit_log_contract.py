@@ -7,7 +7,7 @@ import moi_product_sdk as sdk
 import moi_product_sdk.client as sdk_client
 
 
-_FIXTURE_DIR = pathlib.Path(__file__).resolve().parents[2] / "go-sdk" / "testdata"
+_FIXTURE_DIR = pathlib.Path(__file__).resolve().parents[1] / "testdata"
 
 
 # GET /audit/logs -> AuditLogListResult strict-decode contract.
@@ -45,6 +45,7 @@ class AuditLogListContractTest(unittest.TestCase):
             self.assertEqual(entry.status_code, 200)
             self.assertEqual(entry.error_code, "")
             self.assertTrue(entry.request_id)
+            self.assertEqual(entry.trace_id, "catalog-audit-trace")
             self.assertEqual(entry.route_pattern, "/catalog/list")
         else:
             self.assertEqual(entry.result, "failed")

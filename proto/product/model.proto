@@ -77,6 +77,12 @@ message ProviderMutationResult {
   bool success = 1;
 }
 
+message DeviceSourceAdmission {
+  string workspace_id = 1 [json_name = "workspace_id"];
+  string source = 2;
+  string policy_revision = 3 [json_name = "policy_revision"];
+}
+
 message WorkspaceLLMBackend {int64 id=1;string name=2;int32 type=3;string api_key_encrypted=4;int32 timeout_seconds=5;repeated string models=6;int64 created_at=7;int64 updated_at=8;int32 reasoning_control_protocol=9;string provider_origin=10;string origin_ref=11;string origin_version=12;}
 message WorkspaceLLMBackendCreateRequest {string name=1;int32 type=2;string api_key_encrypted=3;int32 timeout_seconds=4;repeated string models=5;int32 reasoning_control_protocol=6;string provider_origin=7;string origin_ref=8;string origin_version=9;}
 message WorkspaceLLMBackendUpdateRequest {string name=1;string api_key_encrypted=2;int32 timeout_seconds=3;repeated string models=4;optional int32 reasoning_control_protocol=5;optional string provider_origin=6;optional string origin_ref=7;optional string origin_version=8;}

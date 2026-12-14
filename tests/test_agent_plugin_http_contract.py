@@ -13,7 +13,7 @@ from loopback_http import loopback_proxy_environment
 class AgentPluginHTTPContractTest(unittest.TestCase):
     def test_shared_http_contracts(self):
         self.enterContext(loopback_proxy_environment())
-        fixture = Path(__file__).resolve().parents[2] / "go-sdk/testdata/agent_plugin_http_contract.json"
+        fixture = Path(__file__).resolve().parents[1] / "testdata/agent_plugin_http_contract.json"
         for scenario in json.loads(fixture.read_text(encoding="utf-8")):
             with self.subTest(scenario=scenario["name"]):
                 self._run_scenario(scenario)
@@ -97,11 +97,11 @@ class AgentPluginHTTPContractTest(unittest.TestCase):
             elif operation == "store-plugin-secret":
                 result = service.store_plugin_secret(scenario["connection_id"], self._request(operation, data))
             elif operation == "begin-plugin-oauth":
-                result = service.begin_plugin_oauth(scenario["connection_id"], data["expected_version"])
+                result = service.begin_plugin_oauth(scenario["connection_id"], data["expected_version"], setup_operation_id=data.get("setup_operation_id", ""))
             elif operation == "poll-plugin-oauth":
                 result = service.poll_plugin_oauth(scenario["connection_id"], scenario["attempt_id"], data["expected_version"])
             elif operation == "disconnect-plugin-connection":
-                result = service.disconnect_plugin_connection(scenario["connection_id"], data["expected_generation"])
+                result = service.disconnect_plugin_connection(scenario["connection_id"], data["expected_generation"], setup_operation_id=data.get("setup_operation_id", ""))
             else:
                 self.fail(f"unknown operation {operation}")
         except sdk.Error as error:

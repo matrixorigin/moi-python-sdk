@@ -79,7 +79,16 @@ message NativeBootstrapResult {
   repeated Workspace workspaces = 6;
   NativeWorkspaceInitialization workspace_initialization = 7;
 }
-message BrowserSessionResult {string uc_sub=1;string uid=2;string email=3;string display_name=4;string csrf_token=5;string login_channel=6;}
+message BrowserSessionResult {
+  string uc_sub = 1;
+  string uid = 2;
+  string email = 3;
+  string display_name = 4;
+  string csrf_token = 5;
+  string login_channel = 6;
+  // Optional, online UC account role for menu discovery only. Not product authorization.
+  optional string uc_role = 7;
+}
 message BrowserLogoutRequest {optional string locale=1; optional string return_to=2;}
 message BrowserLogoutResult {string logout_url=1;}
 message AuthPreferencesRequest {optional string locale=1; optional string timezone=2;}

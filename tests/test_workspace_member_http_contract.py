@@ -16,7 +16,7 @@ class WorkspaceMemberHTTPContractTest(unittest.TestCase):
         self.enterContext(loopback_proxy_environment())
 
     def test_shared_http_contracts(self):
-        cases = json.loads(Path("../go-sdk/testdata/workspace_member_http_contract.json").read_text())
+        cases = json.loads((Path(__file__).resolve().parents[1] / "testdata/workspace_member_http_contract.json").read_text())
         for scenario in cases:
             with self.subTest(scenario=scenario["name"]):
                 self._run_scenario(scenario)
@@ -90,6 +90,8 @@ class WorkspaceMemberHTTPContractTest(unittest.TestCase):
             for tag in input_value.get("tags", []):
                 options.append(sdk.with_create_user_tag(tag["id"], tag["value"]))
             result = service.invite(input_value["name"], input_value["default_role_id"], *options)
+        elif operation == "resolve-invitation-sso-account":
+            result = service.resolve_invitation_sso_account(input_value["sso_account"])
         elif operation == "member":
             result = service.member(input_value["user_id"])
         elif operation == "update":
@@ -107,8 +109,9 @@ class WorkspaceMemberHTTPContractTest(unittest.TestCase):
             result = service.update_user_tag(input_value["tag_id"], input_value["name"])
         elif operation == "delete-user-tag":
             result = service.delete_user_tag(input_value["tag_id"])
-        elif operation == "audit-logs":
+        elif operation in ("audit-logs", "audit-log-overview"):
             factories = {
+                "scope": sdk.with_audit_scope,
                 "method": sdk.with_audit_method,
                 "result": sdk.with_audit_result,
                 "status_code": lambda value: sdk.with_audit_status_code(int(value)),
@@ -118,9 +121,7 @@ class WorkspaceMemberHTTPContractTest(unittest.TestCase):
                 "page_size": lambda value: sdk.with_page_size(int(value)),
             }
             options = tuple(factories[key](value) for key, value in sorted(scenario.get("query", {}).items()))
-            result = service.audit_logs(*options)
-        elif operation == "audit-log-overview":
-            result = service.audit_log_overview()
+            result = service.audit_logs(*options) if operation == "audit-logs" else service.audit_log_overview(*options)
         else:
             self.fail(f"unknown operation {operation}")
 
@@ -142,6 +143,7 @@ class WorkspaceMemberHTTPContractTest(unittest.TestCase):
             "current-principal": sdk.CurrentWorkspacePrincipalResult,
             "members": sdk.WorkspaceMemberListResult,
             "invite": sdk.WorkspaceMemberInviteResult,
+            "resolve-invitation-sso-account": sdk.WorkspaceMemberResolveResult,
             "member": sdk.WorkspaceMember,
             "create-user-tag": sdk.IDResult,
             "user-tags": sdk.DataTagListResult,

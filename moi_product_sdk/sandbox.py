@@ -5,11 +5,12 @@ from typing import Callable
 from google.protobuf import json_format
 
 from ._proto.product.agent_pb2 import (
-    AgentSandbox, SandboxCreateRequest, SandboxNetworkRequest,
+    AgentSandbox, SandboxCatalogSpec, SandboxCreateRequest, SandboxNetworkRequest,
     SandboxQuotaRequest, SandboxQuota, SandboxQuotaStatus, SandboxEgressEndpoint,
     SandboxAdminListResult, SandboxTerminalToken, SandboxAdminWorkspace, SandboxSSHSession,
 )
 from .client import ListOptions, WorkspaceScopedService, _path_id, _product_message, _with_query
+from .client_error_codes import ERR_RESPONSE_INVALID
 from .errors import Error
 
 
@@ -43,8 +44,20 @@ class SandboxService(WorkspaceScopedService):
         body = json_format.MessageToDict(request, preserving_proto_field_name=True)
         return _product_message(self._request("PATCH", f"/admin/agent-sandboxes/{_path_id(sandbox_id)}/network", body), AgentSandbox(), "sandbox data")
 
+    def admin_stop(self, sandbox_id: str) -> AgentSandbox:
+        return _product_message(self._request("POST", f"/admin/agent-sandboxes/{_path_id(sandbox_id)}/stop"), AgentSandbox(), "sandbox data")
+
+    def admin_start(self, sandbox_id: str) -> AgentSandbox:
+        return _product_message(self._request("POST", f"/admin/agent-sandboxes/{_path_id(sandbox_id)}/start"), AgentSandbox(), "sandbox data")
+
     def terminal_token(self, sandbox_id: str) -> SandboxTerminalToken:
         return _product_message(self._request("GET", f"/agent-sandboxes/{_path_id(sandbox_id)}/terminal"), SandboxTerminalToken(), "sandbox terminal token data")
+
+    def specifications(self) -> list[SandboxCatalogSpec]:
+        data = self._request("GET", "/agent-sandboxes/specs")
+        if not isinstance(data, list):
+            raise Error(ERR_RESPONSE_INVALID, "sandbox specification data must be an array")
+        return [_product_message(item, SandboxCatalogSpec(), "sandbox specification data") for item in data]
 
     def create(self, request: SandboxCreateRequest) -> AgentSandbox:
         body = json_format.MessageToDict(request, preserving_proto_field_name=True)
@@ -53,11 +66,17 @@ class SandboxService(WorkspaceScopedService):
     def list(self) -> list[AgentSandbox]:
         data = self._request("GET", "/agent-sandboxes")
         if not isinstance(data, list):
-            raise Error("ErrResponseInvalid", "sandbox list data must be an array")
+            raise Error(ERR_RESPONSE_INVALID, "sandbox list data must be an array")
         return [_product_message(item, AgentSandbox(), "sandbox data") for item in data]
 
     def get(self, sandbox_id: str) -> AgentSandbox:
         return _product_message(self._request("GET", f"/agent-sandboxes/{_path_id(sandbox_id)}"), AgentSandbox(), "sandbox data")
+
+    def start(self, sandbox_id: str) -> AgentSandbox:
+        return _product_message(self._request("POST", f"/agent-sandboxes/{_path_id(sandbox_id)}/start"), AgentSandbox(), "sandbox data")
+
+    def stop(self, sandbox_id: str) -> AgentSandbox:
+        return _product_message(self._request("POST", f"/agent-sandboxes/{_path_id(sandbox_id)}/stop"), AgentSandbox(), "sandbox data")
 
     def delete(self, sandbox_id: str) -> None:
         self._request("DELETE", f"/agent-sandboxes/{_path_id(sandbox_id)}")

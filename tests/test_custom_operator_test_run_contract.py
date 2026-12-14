@@ -3,6 +3,8 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+from google.protobuf.json_format import MessageToDict
+
 import moi_product_sdk as sdk
 
 from loopback_http import loopback_proxy_environment
@@ -116,6 +118,23 @@ class CustomOperatorTestRunContractTest(unittest.TestCase):
         self.assertEqual(0, logs.returncode)
         self.assertEqual("", logs.signal)
         self.assertEqual(0.0, logs.elapsed_seconds)
+
+    def test_decodes_execution_id_and_runtime_output(self):
+        payload = _envelope({
+            "stdout": "",
+            "stderr": "ordinary failure",
+            "stream": "ordinary failure",
+            "stdout_bytes": 0,
+            "stderr_bytes": 16,
+            "stream_bytes": 16,
+            "runner": "nsjail",
+            "output_limited": False,
+        })
+        payload["test_run"]["execution_id"] = "01a18e9c-701d-7147-8598-5957c9caeb9b"
+        payload["test_run"]["runtime_output"] = {"length": 5}
+        result = self._run_test(payload)
+        self.assertEqual("01a18e9c-701d-7147-8598-5957c9caeb9b", result.test_run.execution_id)
+        self.assertEqual({"length": 5}, MessageToDict(result.test_run.runtime_output))
 
 
 if __name__ == "__main__":

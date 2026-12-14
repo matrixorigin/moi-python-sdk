@@ -4,6 +4,7 @@ package matrixflow.sdk.product;
 
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
+import "product/connector.proto";
 
 option go_package = "github.com/matrixorigin/moi-go-sdk/v5/product";
 
@@ -289,6 +290,18 @@ message WorkflowExecutionListEnvelope {
   repeated WorkflowExecutionListItem executions = 2;
 }
 
+// Last committed batch reported by the built-in knowledge embedding update job.
+message EmbeddingUpdateProgress {
+  string phase = 1;
+  EmbeddingSegmentProgress text = 2;
+  EmbeddingSegmentProgress image = 3;
+}
+
+message EmbeddingSegmentProgress {
+  int64 done = 1;
+  int64 total = 2;
+}
+
 message WorkflowExecutionListItem {
   string execution_id = 1 [json_name = "execution_id"];
   string workflow_id = 2 [json_name = "workflow_id"];
@@ -310,6 +323,7 @@ message WorkflowExecutionListItem {
   google.protobuf.Timestamp updated_at = 18 [json_name = "updated_at"];
   string pause_scope = 19 [json_name = "pause_scope"];
   string dispatch_job_id = 20 [json_name = "dispatch_job_id"];
+  EmbeddingUpdateProgress embedding_update_progress = 21 [json_name = "embedding_update_progress"];
 }
 
 message WorkflowExecutionEnvelope {
@@ -337,6 +351,7 @@ message WorkflowExecutionDetail {
   // pause_scope is returned by product pause/status for live executions.
   string pause_scope = 18 [json_name = "pause_scope"];
   string dispatch_job_id = 19 [json_name = "dispatch_job_id"];
+  EmbeddingUpdateProgress embedding_update_progress = 20 [json_name = "embedding_update_progress"];
 }
 
 message WorkflowExecutionResultEnvelope {
@@ -417,6 +432,7 @@ message WorkflowImportContext {
   string started_at = 15 [json_name = "started_at"];
   string ended_at = 16 [json_name = "ended_at"];
   string created_at = 17 [json_name = "created_at"];
+  ConnectorImportRunDetail file_load_detail = 18 [json_name = "file_load_detail"];
 }
 
 message WorkflowImportFileListEnvelope {
@@ -435,6 +451,9 @@ message WorkflowWorkerTaskCreateRequest {
   string workflow_version_id = 2;
   string data = 3;
   string vars = 4;
+  // Caller-owned business idempotency key. Reusing the same key and name
+  // returns the existing execution instead of creating a duplicate.
+  string dedupe_key = 5;
 }
 
 message WorkflowWorkerTaskCreateEnvelope {
@@ -448,6 +467,11 @@ message WorkflowWorkerTask {
   string name = 2;
   string workflow_version_id = 3;
   string workflow_execution_id = 4;
+  // True when the request answered with an existing execution instead of a
+  // newly created one.
+  bool reused = 5;
+  // Current status of the returned execution (canonical word).
+  string execution_status = 6;
 }
 
 message WorkflowWorkerTaskEnvelope {
@@ -647,6 +671,7 @@ message CustomOperatorTestResult {
   google.protobuf.Value runtime_output = 11 [json_name = "runtime_output"];
   DeveloperLogs developer_logs = 12 [json_name = "developer_logs"];
   int32 wait_timeout_seconds = 13 [json_name = "wait_timeout_seconds"];
+  string execution_id = 14 [json_name = "execution_id"];
 }
 
 message WorkflowTemplateList {
@@ -943,12 +968,12 @@ message WorkflowRuntimeValues {
 }
 
 message WorkflowAuthoringScope {string workspace_id=1;string user_id=2;string locale=3;string task_id=4;string context_id=5;}
-message WorkflowCandidateSubmitRequest {WorkflowAuthoringScope scope=1;string summary=2;string source=3;string catalog_revision=4;WorkflowCandidateIntent intent=5;string test_status=6;google.protobuf.Struct test_result=7;map<string, bytes> project_files=8;}
+message WorkflowCandidateSubmitRequest {WorkflowAuthoringScope scope=1;string summary=2;string source=3;string catalog_revision=4;WorkflowCandidateIntent intent=5;string test_status=6;google.protobuf.Struct test_result=7;map<string, bytes> project_files=8;string test_result_id=9;}
 message WorkflowScratchScope {string workspace_id=1;string task_id=2;string user_id=3;string effective_role_id=4;string context_id=5;int64 catalog_id=6;}
 message WorkflowScratchLease {string workspace_id=1;string task_id=2;string user_id=3;string effective_role_id=4;string context_id=5;string operation_id=6;int64 catalog_id=7;string database_name=8;int64 database_id=9;int64 input_volume_id=10;int64 output_volume_id=11;string state=12;}
 message WorkflowScratchObservation {string scope=1;string database_name=2;repeated google.protobuf.Struct volumes=3;repeated google.protobuf.Struct tables=4;}
 message WorkflowScratchResetResult {string state=1;}
-message WorkflowCandidateTestRequest {google.protobuf.Value request=1;WorkflowScratchScope scratch=2;string verification_source=3;string cases_dir=4;string case=5;google.protobuf.Value workflow=6;bool verification_only=7;google.protobuf.Value runtime_fields=8;string task_id=9;string effective_role_id=10;string context_id=11;int64 catalog_id=12;google.protobuf.Value custom_operators=13;map<string, bytes> project_files=14;}
+message WorkflowCandidateTestRequest {google.protobuf.Value request=1;WorkflowScratchScope scratch=2;string verification_source=3;string cases_dir=4;string case=5;google.protobuf.Value workflow=6;bool verification_only=7;google.protobuf.Value runtime_fields=8;string task_id=9;string effective_role_id=10;string context_id=11;int64 catalog_id=12;google.protobuf.Value custom_operators=13;map<string, bytes> project_files=14;string test_result_id=15;}
 message WorkflowCandidateTestWorkItem {string id=1;int32 parallel_index=2;string node=3;string data=4;string status=5;string result=6;string error=7;string created_at=8;string updated_at=9;}
 message WorkflowCandidateTestReport {string status=1;string case_id=2;google.protobuf.Value result=3;google.protobuf.Struct execution_coverage=4;repeated WorkflowCandidateTestWorkItem workitems=5;google.protobuf.Struct scratch=6;repeated string external_effect_node_ids=7;google.protobuf.Struct verification=8;google.protobuf.Struct fault=9;string error=10;}
 
