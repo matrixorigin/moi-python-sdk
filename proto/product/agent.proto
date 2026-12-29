@@ -85,6 +85,7 @@ message IngressConnection {
 	string created_at = 19;
 	string updated_at = 20;
 	string callback_path = 21;
+	string last_error_message = 22;
 }
 
 // Short-lived, user/workspace/target-bound WeCom robot authorization.
@@ -243,6 +244,9 @@ message AgentSandbox {
   // with older servers that do not emit it.
   optional bool lifecycle_available = 17 [json_name = "lifecycle_available"];
   string spec_id = 18 [json_name = "spec_id"];
+  // True only for a ready managed Runner with an isolated launcher and
+  // server-side web terminals enabled. Absence does not imply support.
+  optional bool web_terminal_available = 19 [json_name = "web_terminal_available"];
 }
 
 message SandboxAdminWorkspace {

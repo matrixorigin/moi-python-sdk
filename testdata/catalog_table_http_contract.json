@@ -1,11 +1,11 @@
 [
   {
-    "name": "multi table info preserves ids",
+    "name": "multi table info preserves named order",
     "operation": "multi-table-info",
     "method": "POST",
     "path": "/newmoi/catalog/table/multi_info",
-    "input": {"table_ids": [41, 42]},
-    "request": {"ids": [41, 42], "include_relation_type": true},
+    "input": {"tables": [{"db_name":"sales","table_name":"orders"},{"db_name":"sales","table_name":"customers"}]},
+    "request": {"tables": [{"db_name":"sales","table_name":"orders"},{"db_name":"sales","table_name":"customers"}], "include_relation_type": true},
     "response": {"code": "OK", "msg": "success", "data": {"tables": [{"name": "orders", "columns": [], "stats": []}, {"name": "customers", "columns": [], "stats": []}]}},
     "status": 200
   },
@@ -14,8 +14,8 @@
     "operation": "delete-table",
     "method": "POST",
     "path": "/newmoi/catalog/table/delete",
-    "input": {"table_id": 41},
-    "request": {"id": 41},
+    "input": {"db_name":"sales","table_name":"orders"},
+    "request": {"db_name":"sales","table_name":"orders"},
     "response": {"code": "OK", "msg": "success", "data": null},
     "status": 200
   },
@@ -34,8 +34,8 @@
     "operation": "table-full-path",
     "method": "POST",
     "path": "/newmoi/catalog/table/full_path",
-    "input": {"table_id": 41},
-    "request": {"id": 41},
+    "input": {"db_name": "sales", "table_name": "orders"},
+    "request": {"db_name": "sales", "table_name": "orders"},
     "response": {"code": "OK", "msg": "success", "data": {"path": "internal/sales/orders"}},
     "status": 200
   },
@@ -44,8 +44,8 @@
     "operation": "truncate-table",
     "method": "POST",
     "path": "/newmoi/catalog/table/truncate",
-    "input": {"table_id": 41},
-    "request": {"id": 41},
+    "input": {"db_name": "sales", "table_name": "orders"},
+    "request": {"db_name": "sales", "table_name": "orders"},
     "response": {"code": "OK", "msg": "success", "data": null},
     "status": 200
   },
@@ -84,12 +84,12 @@
     "status": 200
   },
   {
-    "name": "table info by id disables statistics",
+    "name": "table info by names disables statistics",
     "operation": "table-info",
     "method": "POST",
     "path": "/newmoi/catalog/table/info",
-    "input": {"table_id": 41, "include_stats": false},
-    "request": {"id": 41, "include_stats": false, "include_relation_type": true},
+    "input": {"db_name": "sales", "table_name": "123", "include_stats": false},
+    "request": {"db_name": "sales", "table_name": "123", "include_stats": false, "include_relation_type": true},
     "response": {"code": "OK", "msg": "success", "data": {"name": "orders", "lines": 0, "size": 0, "columns": [{"name": "id", "type": "BIGINT", "is_pk": false}], "stats": []}},
     "status": 200
   },
@@ -98,7 +98,7 @@
     "operation": "table-info",
     "method": "POST",
     "path": "/newmoi/catalog/table/info",
-    "input": {"table_id": 0, "name": "statement_info", "database_name": "system", "include_stats": true},
+    "input": {"name": "statement_info", "database_name": "system", "include_stats": true},
     "request": {"name": "statement_info", "database_name": "system", "include_stats": true, "include_relation_type": true},
     "response": {"code": "OK", "msg": "success", "data": {"name": "statement_info", "columns": [], "stats": []}},
     "status": 200
@@ -108,8 +108,8 @@
     "operation": "table-data",
     "method": "POST",
     "path": "/newmoi/catalog/table/data",
-    "input": {"table_id": 41, "page": 0, "page_size": 0, "preview_lines": 0, "include_total": false},
-    "request": {"id": 41, "page": 0, "page_size": 0, "preview_lines": 0, "include_total": false},
+    "input": {"db_name": "sales", "table_name": "orders", "page": 0, "page_size": 0, "preview_lines": 0, "include_total": false},
+    "request": {"db_name": "sales", "table_name": "orders", "page": 0, "page_size": 0, "preview_lines": 0, "include_total": false},
     "response": {"code": "OK", "msg": "success", "data": {"data": [["1", "订单"], []], "columns": [{"name": "id", "type": "BIGINT"}], "total_rows": 0, "page": 0, "page_size": 0}},
     "status": 200
   },
@@ -118,7 +118,7 @@
     "operation": "preview-table",
     "method": "POST",
     "path": "/newmoi/catalog/table/preview",
-    "input": {"table_id": 0, "name": "statement_info", "database_name": "system", "preview_lines": 25, "include_total": true},
+    "input": {"name": "statement_info", "database_name": "system", "preview_lines": 25, "include_total": true},
     "request": {"name": "statement_info", "database_name": "system", "preview_lines": 25, "include_total": true},
     "response": {"code": "OK", "msg": "success", "data": {"data": [], "columns": [], "total_rows": 9007199254740993, "page": 1, "page_size": 25}},
     "status": 200

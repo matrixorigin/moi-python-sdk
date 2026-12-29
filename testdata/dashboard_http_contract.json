@@ -56,7 +56,8 @@
       "name": "看板 0007",
       "sources": [
         {
-          "table_id": 9007199254740993
+          "database_name": "analytics",
+          "table_name": "facts"
         }
       ]
     },
@@ -64,7 +65,8 @@
       "name": "看板 0007",
       "sources": [
         {
-          "table_id": 9007199254740993
+          "database_name": "analytics",
+          "table_name": "facts"
         }
       ]
     },
@@ -104,7 +106,8 @@
       "description": "说明",
       "sources": [
         {
-          "table_id": 9007199254740993
+          "database_name": "analytics",
+          "table_name": "facts"
         }
       ]
     },
@@ -113,7 +116,8 @@
       "description": "说明",
       "sources": [
         {
-          "table_id": 9007199254740993
+          "database_name": "analytics",
+          "table_name": "facts"
         }
       ]
     },
@@ -255,7 +259,8 @@
       "name": "新看板",
       "sources": [
         {
-          "table_id": 9007199254740993
+          "database_name": "analytics",
+          "table_name": "facts"
         }
       ]
     },
@@ -263,7 +268,8 @@
       "name": "新看板",
       "sources": [
         {
-          "table_id": 9007199254740993
+          "database_name": "analytics",
+          "table_name": "facts"
         }
       ]
     },

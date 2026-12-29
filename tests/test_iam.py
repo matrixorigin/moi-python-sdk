@@ -629,6 +629,40 @@ class IAMServiceTest(unittest.TestCase):
             expected,
         )
 
+    def test_role_editor_resource_ids_are_repeated(self):
+        ids = ["connector/a", "connector&b"]
+        with patch(__name__ + "._response", return_value={"items": []}):
+            self.iam.list_permission_resources(
+                "connector", "role.update", "application_policy", sdk.with_query_values("resource_id", *ids)
+            )
+            self.iam.list_permission_resources_result(
+                resource_type="connector", action_id="role.update", purpose="application_policy", resource_ids=ids
+            )
+        for _, path, _ in _IAMHandler.requests:
+            self.assertEqual(parse_qs(urlsplit(path).query), {
+                "resource_type": ["connector"], "action_id": ["role.update"],
+                "purpose": ["application_policy"], "resource_id": ids,
+            })
+
+    def test_permission_resource_single_value_options_keep_last_value(self):
+        with patch(__name__ + "._response", return_value={"items": []}):
+            self.iam.list_permission_resources(
+                "connector", "role.update", "application_policy",
+                sdk.with_query_values("q", "old", "new"),
+                sdk.with_query_values("limit", "10", "20"),
+            )
+            self.iam.list_permission_resources(
+                "connector", "role.update", "application_policy",
+                sdk.with_query_values("resource_id", "17", "29"),
+                sdk.with_query_values("q", "old", "new"),
+            )
+        plain, filtered = (parse_qs(urlsplit(path).query) for _, path, _ in _IAMHandler.requests)
+        self.assertEqual(plain["q"], ["new"])
+        self.assertEqual(plain["limit"], ["20"])
+        self.assertNotIn("resource_id", plain)
+        self.assertEqual(filtered["q"], ["new"])
+        self.assertEqual(filtered["resource_id"], ["17", "29"])
+
     def test_permission_resource_typed_methods_preserve_contracts(self):
         with patch(__name__ + "._response", return_value={}):
             self.iam.list_permission_resources(

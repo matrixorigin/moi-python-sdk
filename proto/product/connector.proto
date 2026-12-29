@@ -124,6 +124,8 @@ message Connector {
   repeated string related_task_ids = 8 [json_name = "related_task_ids"];
   repeated int32 usage_type = 9 [json_name = "usage_type"];
   google.protobuf.Struct config = 10;
+  // Present only for view=summary, including when no import tasks are linked.
+  optional int64 related_task_count = 12 [json_name = "related_task_count"];
   reserved 11;
   reserved "allowed_actions";
 }
@@ -269,6 +271,7 @@ message ImportTask {
   string target_path_error_summary = 46 [json_name = "target_path_error_summary"];
   string connector_edit_version = 48 [json_name = "connector_edit_version"];
   bool connector_edit_pending = 49 [json_name = "connector_edit_pending"];
+  bool name_auto_generated = 50 [json_name = "name_auto_generated"];
   reserved 47;
   reserved "allowed_actions";
 }

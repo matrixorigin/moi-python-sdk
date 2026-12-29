@@ -20,6 +20,17 @@
     "status": 200
   },
   {
+    "name": "preview workspace thumbnail forwards width and escapes id",
+    "operation": "preview-workspace-file",
+    "method": "GET",
+    "path": "/newmoi/workspaces/workspace-1/files/file%2F1/preview",
+    "query": {"width": ["800"]},
+    "input": {"file_id": "file/1", "width": 800},
+    "request": null,
+    "content_base64": "d29ya3NwYWNlIHByZXZpZXc=",
+    "status": 200
+  },
+  {
     "name": "catalog file content preserves capability query",
     "operation": "catalog-file-content",
     "method": "GET",
@@ -62,22 +73,12 @@
     "status": 200
   },
   {
-    "name": "download table streams csv",
+    "name": "download table by exact database and table names",
     "operation": "download-table",
     "method": "POST",
     "path": "/newmoi/catalog/table/download",
-    "input": {"table_id": 41},
-    "request": {"id": 41},
-    "content_base64": "aWQsbmFtZQoxLG9yZGVycwo=",
-    "status": 200
-  },
-  {
-    "name": "download table streams csv",
-    "operation": "download-table",
-    "method": "POST",
-    "path": "/newmoi/catalog/table/download",
-    "input": {"table_id": 41},
-    "request": {"id": 41},
+    "input": {"db_name": "sales", "table_name": "orders"},
+    "request": {"db_name": "sales", "table_name": "orders"},
     "content_base64": "aWQsbmFtZQoxLG9yZGVycwo=",
     "status": 200
   },

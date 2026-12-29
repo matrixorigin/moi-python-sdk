@@ -155,6 +155,7 @@ message ComputeResourceSpec {
   string updated_by = 18 [json_name = "updated_by"];
   string created_at = 19 [json_name = "created_at"];
   string updated_at = 20 [json_name = "updated_at"];
+  string runtime_profile = 21 [json_name = "runtime_profile"];
 }
 
 message ComputeResourceSpecManagementPermission {

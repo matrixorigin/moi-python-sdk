@@ -90,6 +90,9 @@ class _TerminalServer:
                 self.frames.append((opcode, payload))
                 if opcode == 2:
                     _send_frame(connection, 2, b"\x00\x01\xff")
+                elif opcode == 1 and json.loads(payload)["type"] == "renew":
+                    _send_frame(connection, 2, b'{"type":"renewed"}')
+                    _send_frame(connection, 1, b'{"type":"renewed"}')
                 elif opcode == 1:
                     _send_frame(connection, 1, b'{"type":"exit","code":0}')
         except (EOFError, ConnectionError, OSError) as error:
@@ -136,8 +139,28 @@ class SandboxTerminalProtocolTest(unittest.TestCase):
             request, headers = server.handshake
             parsed = urllib.parse.urlsplit(request.split(" ")[1])
             self.assertEqual(parsed.path, "/newmoi/agent-sandboxes/sandbox-1/terminal/ws")
-            self.assertEqual(urllib.parse.parse_qs(parsed.query), {"token": ["signed token"], "cols": ["100"], "rows": ["30"]})
+            self.assertEqual(urllib.parse.parse_qs(parsed.query), {"workspace_id": ["workspace-1"], "token": ["signed token"], "cols": ["100"], "rows": ["30"]})
             self.assertEqual(headers["origin"], f"http://127.0.0.1:{server.port}")
+        finally:
+            server.close()
+
+    def test_renewal_control_is_distinct_from_identical_terminal_output(self):
+        server = _TerminalServer()
+        try:
+            client = sdk.Client(f"http://127.0.0.1:{server.port}/newmoi", sdk.with_api_key("synthetic-key"))
+            terminal = client.sandboxes("workspace-1").connect_terminal("sandbox-1", "signed-token")
+            try:
+                terminal.renew("fresh-ticket")
+                data = terminal.receive_frame()
+                ack = terminal.receive_frame()
+                self.assertFalse(data.text)
+                self.assertTrue(ack.text)
+                self.assertEqual(data.data, ack.data)
+                self.assertEqual(json.loads(ack.data), {"type": "renewed"})
+                self.assertEqual(server.frames[0][0], 1)
+                self.assertEqual(json.loads(server.frames[0][1]), {"type": "renew", "token": "fresh-ticket"})
+            finally:
+                terminal.close()
         finally:
             server.close()
 

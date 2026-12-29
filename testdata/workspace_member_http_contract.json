@@ -23,7 +23,7 @@
     "method": "POST",
     "path": "/newmoi/user/info",
     "input": {},
-    "request": null,
+    "request": {"include_invitation_default": true, "include_external_identities": true},
     "response": {
       "code": "OK",
       "msg": "success",
@@ -35,14 +35,20 @@
           "id": "user-1",
           "name": "Alice",
           "status": "enabled",
-          "reserved": false
+          "reserved": false,
+          "mobile_number": "+8613800000000",
+          "phone_verified": true,
+          "external_identities": [
+            {"provider": "fltrp", "provider_subject": "Portal.Alice"}
+          ]
         },
         "iam_context": {
           "explicit_role_id": "10",
           "effective_role_id": "10",
           "role_context_status": "ready"
         },
-        "iam_snapshot_version": "snapshot-1"
+        "iam_snapshot_version": "snapshot-1",
+        "invitation_auto_accept": true
       }
     },
     "status": 200
@@ -187,6 +193,134 @@
         }
       ],
       "auto_accept": true
+    },
+    "response": {
+      "code": "OK",
+      "msg": "success",
+      "data": {
+        "id": "user-2"
+      }
+    },
+    "status": 200
+  },
+  {
+    "name": "invite with explicit false",
+    "operation": "invite",
+    "method": "POST",
+    "path": "/newmoi/user/create",
+    "input": {
+      "name": "Alice",
+      "default_role_id": 10,
+      "email": "alice@example.test",
+      "email_present": true,
+      "role_ids": [
+        10
+      ],
+      "auto_accept": false
+    },
+    "request": {
+      "name": "Alice",
+      "default_role_id": 10,
+      "email": "alice@example.test",
+      "role_id_list": [
+        10
+      ],
+      "auto_accept": false
+    },
+    "response": {
+      "code": "OK",
+      "msg": "success",
+      "data": {
+        "id": "user-2"
+      }
+    },
+    "status": 200
+  },
+  {
+    "name": "invite with default acceptance",
+    "operation": "invite",
+    "method": "POST",
+    "path": "/newmoi/user/create",
+    "input": {
+      "name": "Alice",
+      "default_role_id": 10,
+      "email": "alice@example.test",
+      "email_present": true,
+      "role_ids": [
+        10
+      ]
+    },
+    "request": {
+      "name": "Alice",
+      "default_role_id": 10,
+      "email": "alice@example.test",
+      "role_id_list": [
+        10
+      ]
+    },
+    "response": {
+      "code": "OK",
+      "msg": "success",
+      "data": {
+        "id": "user-2"
+      }
+    },
+    "status": 200
+  },
+  {
+    "name": "invite by sso_account with explicit false",
+    "operation": "invite",
+    "method": "POST",
+    "path": "/newmoi/user/create",
+    "input": {
+      "name": "Alice",
+      "default_role_id": 10,
+      "role_ids": [
+        10
+      ],
+      "auto_accept": false,
+      "sso_account": "0010086"
+    },
+    "request": {
+      "name": "Alice",
+      "default_role_id": 10,
+      "role_id_list": [
+        10
+      ],
+      "auto_accept": false,
+      "sso_account": "0010086"
+    },
+    "response": {
+      "code": "OK",
+      "msg": "success",
+      "data": {
+        "id": "user-2"
+      }
+    },
+    "status": 200
+  },
+  {
+    "name": "invite by github_login with explicit false",
+    "operation": "invite",
+    "method": "POST",
+    "path": "/newmoi/user/create",
+    "input": {
+      "name": "Alice",
+      "default_role_id": 10,
+      "role_ids": [
+        10
+      ],
+      "auto_accept": false,
+      "github_login": "@OctoCat"
+    },
+    "request": {
+      "name": "Alice",
+      "default_role_id": 10,
+      "role_id_list": [
+        10
+      ],
+      "auto_accept": false,
+      "github_login": "octocat"
     },
     "response": {
       "code": "OK",
@@ -503,14 +637,16 @@
       "sso_account": "10086"
     },
     "request": {
-      "sso_account": "10086"
+      "sso_account": "10086",
+      "include_invitation_state": true
     },
     "response": {
       "code": "OK",
       "msg": "success",
       "data": {
         "account": "10086",
-        "display_name": "Never Signed In"
+        "display_name": "Never Signed In",
+        "invitation_state": "none"
       }
     },
     "status": 200

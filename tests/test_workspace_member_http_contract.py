@@ -85,8 +85,12 @@ class WorkspaceMemberHTTPContractTest(unittest.TestCase):
                 options.append(sdk.with_user_description(input_value["description"]))
             if input_value.get("role_ids") is not None:
                 options.append(sdk.with_user_role_ids(*input_value["role_ids"]))
-            if input_value.get("auto_accept"):
-                options.append(sdk.with_user_auto_accept(True))
+            if "sso_account" in input_value:
+                options.append(sdk.with_user_sso_account(input_value["sso_account"]))
+            if "github_login" in input_value:
+                options.append(sdk.with_user_github_login(input_value["github_login"]))
+            if "auto_accept" in input_value:
+                options.append(sdk.with_user_auto_accept(input_value["auto_accept"]))
             for tag in input_value.get("tags", []):
                 options.append(sdk.with_create_user_tag(tag["id"], tag["value"]))
             result = service.invite(input_value["name"], input_value["default_role_id"], *options)

@@ -150,7 +150,7 @@ class AgentBrowserContractTest(unittest.TestCase):
             request, headers = server.handshake
             target = urllib.parse.urlsplit(request.split(" ")[1])
             self.assertEqual(target.path, "/newmoi/workspaces/workspace%20%2F1/agent-runtime-tasks/task%2F1%20%3F/browser/stream")
-            self.assertEqual(target.query, "")
+            self.assertEqual(urllib.parse.parse_qs(target.query), {"workspace_id": ["workspace /1"]})
             self.assertEqual(headers["origin"], "https://console.example.com")
             self.assertEqual([value.strip() for value in headers["sec-websocket-protocol"].split(",")], ["moi-browser.v1", "moi-browser-token-v1.signed"])
             for name in ("x-api-key", "x-workspace-id", "authorization", "cookie", "x-moi-runtime-authorization"):
@@ -186,7 +186,7 @@ class AgentBrowserTest(unittest.TestCase):
                 proof = "moi-browser-token-v1.test"
 
                 def process_request(connection, request):
-                    target = path + "/stream" + ("?mode=view" if view else "")
+                    target = path + "/stream?workspace_id=ws" + ("&mode=view" if view else "")
                     if request.path != target or proof not in request.headers.get("Sec-WebSocket-Protocol", ""):
                         return connection.respond(401, "task proof missing")
 

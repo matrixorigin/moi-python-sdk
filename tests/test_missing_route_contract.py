@@ -15,10 +15,13 @@ class MissingRouteContractTest(unittest.TestCase):
             self.assertEqual((got.id, got.version, got.result_mode), ("version", 3, 1))
 
     def test_native_provisioner_and_rpc_contracts(self):
-        with patch.object(self.client, "_request_endpoint", return_value={"items": [{"workspace_id": "workspace", "remote_version": "v1"}]}) as request:
+        with patch.object(self.client, "_request_endpoint", return_value={"items": [{"workspace_id": "workspace", "remote_version": "v1"}], "next_cursor":"d3MtMQ"}) as request:
             got = self.client.system().service_account_workspaces()
             self.assertEqual(got.items[0].remote_version, "v1")
             request.assert_called_once_with("GET", "http://localhost/api/v1/service-accounts/workspaces")
+            self.assertEqual(got.next_cursor, "d3MtMQ")
+            self.client.system().service_account_workspaces(cursor=got.next_cursor)
+            request.assert_called_with("GET", "http://localhost/api/v1/service-accounts/workspaces?limit=20&cursor=d3MtMQ")
         with patch.object(self.client, "_request_endpoint", return_value={"jsonrpc": "2.0", "id": "rpc", "result": {"tools": []}}):
             got = self.client.runtime_gateway().mcp(sdk.RuntimeRPCRequest(jsonrpc="2.0", method="tools/list"))
             self.assertEqual(got.id.string_value, "rpc")

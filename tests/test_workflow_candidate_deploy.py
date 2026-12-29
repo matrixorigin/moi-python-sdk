@@ -42,6 +42,18 @@ def _accepted_candidate() -> sdk_client.AcceptedWorkflowCandidate:
 
 
 class WorkflowCandidateDeployContractTest(unittest.TestCase):
+    def test_cron_table_defaults_use_qualified_name(self):
+        table = {"kind": "table", "resource_type": "table", "database_name": "sales", "table_name": "orders"}
+        body = sdk_client._workflow_candidate_deploy_body(
+            "cron workflow", _accepted_candidate(),
+            (
+                sdk_client.with_workflow_execution_mode("cron"),
+                sdk_client.with_workflow_cron_expression("0 * * * *"),
+                sdk_client.with_workflow_default_values({"table_ref": table}),
+            ),
+        )
+        self.assertEqual(body["default_values"], {"table_ref": table})
+
     def test_candidate_body_matches_cross_sdk_fixture(self):
         accepted_candidate = _accepted_candidate()
         body = sdk_client._workflow_candidate_deploy_body(

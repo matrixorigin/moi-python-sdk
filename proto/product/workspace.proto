@@ -85,6 +85,9 @@ message WorkspaceMemberInviteResult {
 message WorkspaceMemberResolveResult {
   string account = 1;
   string display_name = 2;
+  // Read-only invitation dialog state in the current workspace: "none",
+  // "pending" (active pending/accepting invitation), or "member".
+  string invitation_state = 3;
 }
 
 message WorkspaceInvitationAcceptResult {
@@ -105,6 +108,8 @@ message CurrentWorkspaceMember {
   string email = 5;
   string mobile_number = 6;
   bool email_verified = 7;
+  bool phone_verified = 8;
+  repeated PrincipalExternalIdentity external_identities = 9;
 }
 
 message WorkspaceIAMRoleOption {
@@ -167,6 +172,7 @@ message CurrentWorkspacePrincipalResult {
   reserved 6;
   reserved "iam_capabilities";
   string iam_snapshot_version = 7;
+  bool invitation_auto_accept = 8;
 }
 
 message WorkspaceCreationJob {
@@ -198,4 +204,9 @@ message WorkspaceIAMCapabilityDecisions {
   string trace_id = 4;
   repeated WorkspaceIAMCapabilityDecision items = 5;
   repeated string unsupported_capability_ids = 6;
+}
+
+message PrincipalExternalIdentity {
+  string provider = 1;
+  string provider_subject = 2;
 }

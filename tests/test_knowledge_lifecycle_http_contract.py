@@ -155,7 +155,7 @@ class KnowledgeLifecycleHTTPContractTest(unittest.TestCase):
                     options.append(sdk.with_query_param("include_display_status", str(input_value["include_display_status"]).lower()))
                 result = service.list_sources_page(input_value["model_id"], input_value["page"], input_value["page_size"], *options)
             elif operation == "check-source-existence":
-                result = service.check_source_existence(input_value["model_id"], input_value["file_ids"], input_value["table_ids"])
+                result = service.check_source_existence(input_value["model_id"], input_value["file_ids"], input_value["tables"])
             elif operation == "append-sources":
                 selections = None
                 if input_value.get("selections_present"):
@@ -165,8 +165,6 @@ class KnowledgeLifecycleHTTPContractTest(unittest.TestCase):
                     [sdk.SemanticModelSourceInput(**value) for value in input_value["sources"]],
                     selections=selections,
                 )
-            elif operation == "backfill-legacy-sources":
-                result = service.backfill_legacy_sources(input_value["model_id"])
             elif operation == "list-entries":
                 result = service.list_entries(input_value["model_id"], *query)
             elif operation == "create-entry":

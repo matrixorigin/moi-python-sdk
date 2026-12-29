@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+from dataclasses import dataclass
 from typing import Callable
 
 from google.protobuf import json_format
@@ -21,7 +23,7 @@ class SandboxService(WorkspaceScopedService):
         import websocket
         from urllib.parse import urlencode, urlsplit, urlunsplit
         endpoint = urlsplit(self._client._product_url(f"/agent-sandboxes/{_path_id(sandbox_id)}/terminal/ws"))
-        target = urlunsplit(("wss" if endpoint.scheme == "https" else "ws", endpoint.netloc, endpoint.path, urlencode({"token":token,"cols":cols,"rows":rows}), ""))
+        target = urlunsplit(("wss" if endpoint.scheme == "https" else "ws", endpoint.netloc, endpoint.path, urlencode({"workspace_id": self._workspace_id, "token": token, "cols": cols, "rows": rows}), ""))
         return SandboxTerminal(websocket.create_connection(target, timeout=self._client._config.timeout))
 
     def admin_get(self, sandbox_id: str) -> AgentSandbox:
@@ -92,6 +94,15 @@ class SandboxService(WorkspaceScopedService):
         body = json_format.MessageToDict(request, preserving_proto_field_name=True)
         return _product_message(self._request("PATCH", "/agent-sandboxes/quota", body), SandboxQuota(), "sandbox quota data")
 
+
+@dataclass(frozen=True)
+class SandboxTerminalFrame:
+    """Text controls and binary PTY output share one WebSocket."""
+
+    text: bool
+    data: bytes
+
+
 class SandboxTerminal:
     def __init__(self, connection):
         self._connection = connection
@@ -108,6 +119,19 @@ class SandboxTerminal:
         data = self._connection.recv()
         return data.encode() if isinstance(data, str) else data
 
+    def receive_frame(self) -> SandboxTerminalFrame:
+        """Preserve the wire type so terminal output cannot be mistaken for a control."""
+        import websocket
+        opcode, payload = self._connection.recv_data()
+        if opcode == websocket.ABNF.OPCODE_CLOSE:
+            raise EOFError("terminal closed")
+        if opcode not in (websocket.ABNF.OPCODE_BINARY, websocket.ABNF.OPCODE_TEXT):
+            raise Error(ERR_RESPONSE_INVALID, "terminal frame must be text or binary")
+        return SandboxTerminalFrame(text=opcode == websocket.ABNF.OPCODE_TEXT, data=bytes(payload))
+
+    def renew(self, token: str) -> None:
+        """Send a fresh ticket. Wait for a text renewed frame to confirm acceptance."""
+        self._connection.send(json.dumps({"type": "renew", "token": token}))
+
     def resize(self, cols: int, rows: int) -> None:
-        import json
         self._connection.send(json.dumps({"type":"resize","cols":cols,"rows":rows}))

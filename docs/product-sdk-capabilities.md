@@ -13,7 +13,10 @@ Current implementation:
 - Human PAT callers use Go `sdk.NewWithPersonalAccessToken(productEndpoint, pat, ...)` or Python `sdk.new_with_personal_access_token(product_endpoint, pat, ...)`. Both send the API key authentication used by Product SDK callers.
 - Go and Python expose workspace-scoped Current Role selection through `sdk.WithWorkspaceCurrentRoleID(workspaceID, roleID)` and `sdk.with_workspace_current_role_id(workspace_id, role_id)`. The CLI consumes the same selection. Role input is an untrusted candidate; the server remains authoritative for direct binding, lifecycle and the single Effective Role.
 - Implemented route coverage includes workspace/account/RBAC, catalog/files, knowledge, workflow/runtime/lineage, agent A2A and workspace agent resource proxy routes, Explore sessions/messages, model/provider routing, connectors/import/export, SQL editor/query history, compute, data share.
-- Anonymous Agent Webapp link/session, conversation, feedback, MCP App, A2A and artifact routes use `Client.Webapp` / `client.webapp`; the transport strips product API keys, bearer tokens, cookies, workspace and runtime grants instead of forwarding them to the public edge.
+- Bind a known Catalog table with Go `database.Table(tableName)` or Python `database.table(table_name)`. All table handle operations use the current database and table names.
+- For public Agent Webapp page metadata, take the workspace and 22-character link ID from `/{workspace_id}/webapp?link={link_id}`. Use Go `client.Webapp().Current(ctx, workspaceID, linkID)`, Python `client.webapp().current(workspace_id, link_id)` or `moi-cli webapp current --workspace-id <workspace_id> --link-id <link_id>`. These send `GET /workspaces/{workspace_id}/publications/current` with `X-Workspace-ID` matching the path and `X-MOI-Publication` set to the link ID. They omit roles, product credentials, cookies and legacy visitor tokens, and do not follow redirects.
+- By default, the CLI uses the signed-in Astra environment to select the endpoint and workspace. To read a public page without a local login, use `moi-cli -auth pat -endpoint <product_endpoint> webapp current --workspace-id <workspace_id> --link-id <link_id>` without an API key. The metadata call discards visitor cookies.
+- The previous Webapp resolve, create-session and refresh-session operations have been removed. Open older short links in a browser to reach the migrated URL. Use the browser for member access, visitor sessions and chat.
 - Go and Python workspace bootstrap methods now expose typed product results for list/create/claim/users; update/delete/bind-user return explicit errors for OK-envelope writes.
 - Go and Python account bootstrap methods now expose typed product results for detail, self-info update, API key preview/reveal/refresh, and DB connection.
 - Go and Python audit log methods now expose typed product results for operation log list and overview.
@@ -416,7 +419,7 @@ moi-cli semantic-model create-with-spec --json '{"name":"drawings","drawing_stru
 
 ## Knowledge lifecycle and source governance
 
-`KnowledgeService.ListSources` / `ListSourcesPage` and the corresponding Python methods accept the existing query options. Pass `include_display_status=true` to request the source display projection; `SemanticModelSourceListResult.display_status` preserves the returned value. CLI `list-sources` and `list-sources-page` expose `--include-display-status`. An omitted referencing-Agent limit stays omitted so the product default applies. CLI `check-source-existence` uses `--file-ids` and `--table-ids`; explicitly empty file ID flags produce `file_ids: []`, not `null`.
+`KnowledgeService.ListSources` / `ListSourcesPage` and the corresponding Python methods accept the existing query options. Pass `include_display_status=true` to request the source display projection; `SemanticModelSourceListResult.display_status` preserves the returned value. CLI `list-sources` and `list-sources-page` expose `--include-display-status`. An omitted referencing-Agent limit stays omitted so the product default applies. CLI `check-source-existence` uses `--file-ids` and `--table-names`; explicitly empty file ID flags produce `file_ids: []`, not `null`.
 
 Source governance and segment commands retain explicit empty arrays, cleared expiry, `false`, empty content and `if_match`. Semantic-model validation sends no request body.
 
@@ -487,7 +490,7 @@ success messages rather than inventing JSON result objects.
 
 Create options now distinguish an omitted CLI `--remark` from an explicitly
 empty remark. Python scope serialization follows Go protobuf JSON: empty
-`object_ids` is omitted for `all`, while selected IDs remain an array. Neither
+`table_names` is omitted for `all`, while selected IDs remain an array. Neither
 change adds scope repair, target defaults or client-side recovery. The second-
 phase Volume routes described by the Data Share runbook are not currently
 mounted and are not exposed prematurely by this batch. Existing native Data
@@ -1608,7 +1611,7 @@ User-story snippets use named variables instead of copyable placeholder strings.
 | `requestID`, `streamRequestID`, `statusRequestID`, `cancelRequestID`, `resubscribeRequestID`, `inputRequestID` | `request_id`, `stream_request_id`, `status_request_id`, `cancel_request_id`, `resubscribe_request_id`, `input_request_id` | Caller-generated unique Agent A2A request identifiers from application request tracing, idempotency key storage, or explicit user/session state. |
 | `agentMessageID`, `streamMessageID` | `agent_message_id`, `stream_message_id` | Caller-generated unique Agent A2A message identifiers from application message state, idempotency key storage, or explicit user/session state. |
 | `computeResourceID`, `specID` | `compute_resource_id`, `spec_id` | Compute resource create/list/get result, worker image/spec list result, UI-selected resource, or explicit user input. |
-| `publishID`, `subscriptionID`, `targetWorkspaceID`, `sourceDatabaseID`, `sourceTableIDs` | `publish_id`, `subscription_id`, `target_workspace_id`, `source_database_id`, `source_table_ids` | Data-share publish/subscription create/list/detail result, target workspace list result, source Database/Table browse result, UI-selected resource, or explicit user input. Source Table IDs are stable MatrixOne `rel_id` values. |
+| `publishID`, `subscriptionID`, `targetWorkspaceID`, `sourceDatabaseID`, `sourceTableNames` | `publish_id`, `subscription_id`, `target_workspace_id`, `source_database_id`, `table_names` | Data-share publish/subscription create/list/detail result, target workspace list result, source Database/Table browse result, UI-selected resource, or explicit user input. Source Table names are scoped to the source database and workspace. |
 | `statementID` | `statement_id` | SQL execute/history/detail result, query result/detail result, UI-selected resource, or explicit user input. |
 
 ### Example Input Variable Source Matrix
@@ -1750,7 +1753,7 @@ Use this map to audit every public route-aligned `Client.<domain>` service befor
 | `Client.Knowledge` | `client.knowledge` | Knowledge and semantic models | Manage semantic models and entries | Prefer `SemanticModelHandle`, `SemanticEntryHandle`, and `SemanticEntryInput` for semantic model lifecycle flows. |
 | `Client.Workflows` | `client.workflows` | Workflow design and runtime | Deploy, run, inspect, rerun, and cancel workflows; Design workflow custom operators and templates; Publish and invoke WorkItem API services | Prefer workflow, run, custom-operator, template, and WorkItem API service handles for workflow user tasks. |
 | `Client.Agents` | `client.agents` | Agent resources and conversations | Use product agents through A2A | Prefer `AgentHandle`, `AgentTextMessage`, `AgentTaskRequest`, and `AgentInputSubmission`; resource proxy routes remain route-aligned. |
-| `Client.Webapp` | `client.webapp` | Agent resources and conversations | Use product agents through A2A | Prefer AgentHandle for publisher-authenticated workflows; keep anonymous public link/session and artifact calls route-aligned, and never attach product credentials. |
+| `Client.Webapp` | `client.webapp` | Agent resources and conversations | Use product agents through A2A | Read public page metadata with Current. Use the browser for visitor sessions and AgentHandle for publisher-authenticated workflows. |
 | `Client.Models` | `client.models` | Model, embedding, parser, provider routing | Configure model providers and routers | Prefer `ModelProviderHandle`, `ProviderBackendHandle`, and `ProviderRouterHandle` for provider lifecycle and router tasks. |
 | `Client.Connectors` | `client.connectors` | Connectors, load tasks, export tasks | Manage connectors plus import/export tasks; Manage volumes, folders, and files | Prefer `ConnectorHandle`, connector file handles, import specs, and export specs for connector user tasks. |
 | `Client.SQL` | `client.sql` | SQL editor, metadata, query history | Work in the SQL editor and query history | Prefer SQL metadata, workbook, query, and statement handles for SQL editor workflows. |
@@ -1925,7 +1928,7 @@ preflight, err := compute.PreflightDelete(ctx)
 suspended, err := compute.Suspend(ctx)
 resumed, err := compute.Resume(ctx)
 err = compute.Delete(ctx, sdk.WithForce(computeForceDelete))
-tableScope := &sdk.DataShareScope{Mode: "selected", ObjectIds: sourceTableIDs}
+tableScope := &sdk.DataShareScope{Mode: "selected", TableNames: sourceTableNames}
 publish, createdPublish, err := workspace.CreateDataSharePublish(ctx, publishName, sourceDatabaseID, tableScope, []string{targetWorkspaceID}, sdk.WithDataShareRemark(dataShareRemark))
 summary, err := workspace.DataShareSummary(ctx)
 publish, err = workspace.DataSharePublish(publishID)
@@ -2022,7 +2025,7 @@ explore_data = workspace.explore_data()
 overview = explore_data.overview()
 explore_database = explore_data.database(database_id, explore_database_name)
 explore_tables = explore_database.tables()
-explore_table = explore_database.table(table_id, explore_table_name)
+explore_table = explore_database.table(explore_table_name)
 columns = explore_table.columns()
 answer = session.query_with_sources(explore_question, sources)
 messages = session.messages(sdk.with_explore_message_limit(explore_message_limit))
@@ -2078,7 +2081,7 @@ preflight = compute.preflight_delete()
 suspended = compute.suspend()
 resumed = compute.resume()
 compute.delete(sdk.with_force(compute_force_delete))
-table_scope = sdk.DataShareScope(mode="selected", object_ids=source_table_ids)
+table_scope = sdk.DataShareScope(mode="selected", table_names=source_table_names)
 publish, created_publish = workspace.create_data_share_publish(publish_name, source_database_id, table_scope, [target_workspace_id], sdk.with_data_share_remark(data_share_remark))
 summary = workspace.data_share_summary()
 publish = workspace.data_share_publish(publish_id)

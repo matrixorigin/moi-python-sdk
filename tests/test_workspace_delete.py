@@ -12,11 +12,11 @@ class WorkspaceDeleteTest(unittest.TestCase):
             def workspaces(self):
                 return WorkspaceService(self)
 
-            def _request(self, method, path):
-                calls.append((method, path))
+            def _request(self, method, path, *, workspace_id):
+                calls.append((method, path, workspace_id))
 
-            def _product_result(self, method, path):
-                calls.append((method, path))
+            def _product_result(self, method, path, *, workspace_id):
+                calls.append((method, path, workspace_id))
                 return response
 
         client = Client()
@@ -29,11 +29,11 @@ class WorkspaceDeleteTest(unittest.TestCase):
         handle.delete(with_query_param("wait", "true"))
         self.assertEqual(
             [
-                ("DELETE", "/workspaces/workspace"),
-                ("DELETE", "/workspaces/workspace?wait=true"),
-                ("DELETE", "/workspaces/workspace?wait=true"),
-                ("DELETE", "/workspaces/workspace"),
-                ("DELETE", "/workspaces/workspace?wait=true"),
+                ("DELETE", "/workspaces/workspace", "workspace"),
+                ("DELETE", "/workspaces/workspace?wait=true", "workspace"),
+                ("DELETE", "/workspaces/workspace?wait=true", "workspace"),
+                ("DELETE", "/workspaces/workspace", "workspace"),
+                ("DELETE", "/workspaces/workspace?wait=true", "workspace"),
             ],
             calls,
         )

@@ -6,7 +6,8 @@
       "name": "replacement",
       "sources": [
         {
-          "table_id": 9007199254740995
+          "database_name": "sales",
+          "table_name": "orders"
         }
       ]
     },
@@ -42,7 +43,8 @@
       "name": "replacement",
       "sources": [
         {
-          "table_id": 9007199254740995
+          "database_name": "sales",
+          "table_name": "orders"
         }
       ]
     },
@@ -78,7 +80,8 @@
       "name": "replacement",
       "sources": [
         {
-          "table_id": 9007199254740995
+          "database_name": "sales",
+          "table_name": "orders"
         }
       ]
     },
@@ -120,7 +123,8 @@
       "name": "replacement",
       "sources": [
         {
-          "table_id": 9007199254740995
+          "database_name": "sales",
+          "table_name": "orders"
         }
       ]
     },
@@ -143,7 +147,8 @@
       "name": "replacement",
       "sources": [
         {
-          "table_id": 9007199254740995
+          "database_name": "sales",
+          "table_name": "orders"
         }
       ]
     },
@@ -163,7 +168,8 @@
       "name": "replacement",
       "sources": [
         {
-          "table_id": 9007199254740995
+          "database_name": "sales",
+          "table_name": "orders"
         }
       ]
     },
@@ -197,7 +203,8 @@
       "name": "replacement",
       "sources": [
         {
-          "table_id": 9007199254740995
+          "database_name": "sales",
+          "table_name": "orders"
         }
       ]
     },
@@ -216,7 +223,8 @@
       "name": "replacement",
       "sources": [
         {
-          "table_id": 9007199254740995
+          "database_name": "sales",
+          "table_name": "orders"
         }
       ]
     },
@@ -237,7 +245,8 @@
       "name": "replacement",
       "sources": [
         {
-          "table_id": 9007199254740995
+          "database_name": "sales",
+          "table_name": "orders"
         }
       ]
     },
@@ -380,7 +389,7 @@
   {
     "name": "response invalid client code cannot impersonate a server failure",
     "operation": "update",
-    "input": {"name": "replacement", "sources": [{"table_id": 9007199254740995}]},
+    "input": {"name": "replacement", "sources": [{"database_name": "sales", "table_name": "orders"}]},
     "status": 502,
     "response": {"code": "ErrResponseInvalid", "msg": "RAW-SECRET"},
     "expected_code": "ErrResponseInvalid"
@@ -388,7 +397,7 @@
   {
     "name": "transport client code cannot impersonate a server failure",
     "operation": "update",
-    "input": {"name": "replacement", "sources": [{"table_id": 9007199254740995}]},
+    "input": {"name": "replacement", "sources": [{"database_name": "sales", "table_name": "orders"}]},
     "status": 503,
     "response": {"code": "ErrTransportUnavailable", "msg": "RAW-SECRET"},
     "expected_code": "ErrResponseInvalid"
@@ -396,7 +405,7 @@
   {
     "name": "timeout client code cannot impersonate a server failure",
     "operation": "update",
-    "input": {"name": "replacement", "sources": [{"table_id": 9007199254740995}]},
+    "input": {"name": "replacement", "sources": [{"database_name": "sales", "table_name": "orders"}]},
     "status": 504,
     "response": {"code": "ErrTimeout", "msg": "RAW-SECRET"},
     "expected_code": "ErrResponseInvalid"
@@ -404,7 +413,7 @@
   {
     "name": "cancellation client code cannot impersonate a server failure",
     "operation": "update",
-    "input": {"name": "replacement", "sources": [{"table_id": 9007199254740995}]},
+    "input": {"name": "replacement", "sources": [{"database_name": "sales", "table_name": "orders"}]},
     "status": 503,
     "response": {"code": "ErrRequestCancelled", "msg": "RAW-SECRET"},
     "expected_code": "ErrResponseInvalid"
@@ -412,7 +421,7 @@
   {
     "name": "padded public code is not canonical",
     "operation": "update",
-    "input": {"name": "replacement", "sources": [{"table_id": 9007199254740995}]},
+    "input": {"name": "replacement", "sources": [{"database_name": "sales", "table_name": "orders"}]},
     "status": 500,
     "response": {"code": " ErrServer ", "msg": "RAW-SECRET"},
     "expected_code": "ErrResponseInvalid"
@@ -420,7 +429,7 @@
   {
     "name": "fractional numeric public code is not an integer",
     "operation": "update",
-    "input": {"name": "replacement", "sources": [{"table_id": 9007199254740995}]},
+    "input": {"name": "replacement", "sources": [{"database_name": "sales", "table_name": "orders"}]},
     "status": 500,
     "response": {"code": 4.5, "msg": "RAW-SECRET"},
     "expected_code": "ErrResponseInvalid"

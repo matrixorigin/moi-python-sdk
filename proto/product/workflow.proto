@@ -657,6 +657,11 @@ message CustomOperatorTestEnvelope {
   CustomOperatorTestResult test_run = 1 [json_name = "test_run"];
 }
 
+message CustomOperatorTestListEnvelope {
+  repeated CustomOperatorTestResult test_runs = 1 [json_name = "test_runs"];
+  int64 total = 2;
+}
+
 message CustomOperatorTestResult {
   int64 operator_id = 1 [json_name = "operator_id"];
   string node_id = 2 [json_name = "node_id"];
@@ -672,6 +677,7 @@ message CustomOperatorTestResult {
   DeveloperLogs developer_logs = 12 [json_name = "developer_logs"];
   int32 wait_timeout_seconds = 13 [json_name = "wait_timeout_seconds"];
   string execution_id = 14 [json_name = "execution_id"];
+  google.protobuf.Timestamp started_at = 15 [json_name = "started_at"];
 }
 
 message WorkflowTemplateList {

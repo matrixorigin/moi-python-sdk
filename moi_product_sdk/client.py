@@ -152,6 +152,7 @@ from ._proto.product.catalog_common_pb2 import (
     DatabaseListResult,
     HealthResult,
     IDResult,
+    VolumePathsResult,
     PathResult,
     URLResult,
     VolumeInfoResult,
@@ -359,6 +360,7 @@ from ._proto.product.workflow_pb2 import (
     CustomOperatorListEnvelope,
     CustomOperatorSourceEnvelope,
     CustomOperatorTestEnvelope,
+    CustomOperatorTestListEnvelope,
     CustomOperatorTestResult,
     DeveloperLogs,
     LineageArtifactNode,
@@ -712,6 +714,52 @@ def _channel_callback_path(provider: str, workspace_id: str, credential_ref: str
     return f"/callbacks/{_path_id(provider)}/{_path_id(workspace_id)}/{_path_id(credential_ref)}"
 
 
+class _WatermarkTransport:
+    def __init__(self, base: str) -> None:
+        self._base = base
+        self._values: dict[str, tuple[int, int, str]] = {}
+        self._lock = threading.Lock()
+
+    def open(self, req: urllib.request.Request, timeout: float, *,
+             raw: bool = False, **options: Any) -> Any:
+        scope = req.get_header("X-workspace-id", "")
+        product = urllib.parse.urlsplit(req.full_url)[:2] == urllib.parse.urlsplit(self._base)[:2]
+        req.remove_header("X-moi-watermark")
+        if product:
+            with self._lock:
+                current = self._values.get(scope)
+            if current:
+                req.add_unredirected_header("X-MOI-Watermark", current[2])
+        try:
+            if raw:
+                opener = options.get("opener")
+                response = (opener.open if opener else urllib.request.urlopen)(req, timeout=timeout)
+            else:
+                response = _open_product_response(req, timeout, **options)
+        except urllib.error.HTTPError as error:
+            if product:
+                self._merge(scope, error)
+            if raw:
+                raise
+            raise _parse_error(error.code, _read_product_response(error), _request_id(error.headers)) from error
+        if product:
+            self._merge(scope, response)
+        return response
+
+    def _merge(self, scope: str, response: Any) -> None:
+        url = getattr(response, "url", None)
+        if isinstance(url, str) and urllib.parse.urlsplit(url)[:2] != urllib.parse.urlsplit(self._base)[:2]:
+            return
+        token = (getattr(response, "headers", None) or {}).get("X-MOI-Watermark", "")
+        if not isinstance(token, str) or not re.fullmatch(r"[0-9]{1,19}-[0-9]{1,10}\.[a-zA-Z0-9_-]{43}", token):
+            return
+        physical, logical = map(int, token.split(".")[0].split("-"))
+        with self._lock:
+            old = self._values.get(scope)
+            if not old or (physical, logical) >= old[:2]:
+                self._values[scope] = (physical, logical, token)
+
+
 class Client:
     def __init__(self, product_endpoint: str, *opts: ClientOption) -> None:
         if not product_endpoint:
@@ -731,6 +779,7 @@ class Client:
             roles[workspace_id] = role_id
         self._workspace_current_roles = roles
         self._base = product_endpoint.rstrip("/")
+        self._watermark_transport = _WatermarkTransport(self._base)
         self._config = config
 
     def _workspace_scope_headers(self, workspace_id: str) -> dict[str, str]:
@@ -805,7 +854,7 @@ class Client:
                     if isinstance(handler, (urllib.request.HTTPCookieProcessor, urllib.request.HTTPSHandler))] if installed else []
         opener = urllib.request.build_opener(*handlers, _NoBrowserRedirect())
         opener.addheaders = []
-        return StreamResponse(_open_product_response(req, self._config.timeout, no_redirect=True, opener=opener))
+        return StreamResponse(self._watermark_transport.open(req, self._config.timeout, no_redirect=True, opener=opener))
 
     def conversations(self, workspace_id: str) -> ConversationService:
         return ConversationService(self,workspace_id)
@@ -906,7 +955,7 @@ class Client:
         return AgentService(self, workspace_id)
 
     def webapp(self) -> "WebappService":
-        """Route-aligned escape hatch for anonymous Webapp visitors; prefer typed AgentHandle helpers for publisher user-facing workflows."""
+        """Read the public projection of a published Webapp without product credentials."""
         return WebappService(self)
 
     def runners(self, workspace_id: str):
@@ -1050,7 +1099,7 @@ class Client:
             for key, value in operation_headers.items():
                 req.add_header(key, value)
         self._apply_workspace_scope(req, workspace_id)
-        with _open_product_response(req, self._config.timeout) as resp:
+        with self._watermark_transport.open(req, self._config.timeout) as resp:
             return _parse_response(_read_product_response(resp), _request_id(resp.headers), require_envelope=require_envelope, data_nullable=data_nullable, status=resp.status)
 
     def _stream(
@@ -1081,19 +1130,22 @@ class Client:
         for key, value in self._config.custom_headers.items():
             req.add_header(key, value)
         self._apply_workspace_scope(req, workspace_id)
-        return _open_product_response(req, self._config.timeout if timeout is None else timeout, no_redirect=no_redirect)
+        return self._watermark_transport.open(req, self._config.timeout if timeout is None else timeout, no_redirect=no_redirect)
 
     def _raw_request(
         self,
         method: str,
         path: str,
         workspace_id: str,
-        data: bytes,
+        data: Any,
         content_type: str,
         accept: str = "application/json",
         require_envelope: bool = False,
     ) -> Any:
         req = urllib.request.Request(self._product_url(path), data=data, method=method)
+        content_length = getattr(data, "content_length", None)
+        if content_length is not None:
+            req.add_header("Content-Length", str(content_length))
         req.add_header("Accept", accept)
         req.add_header("Content-Type", content_type)
         if self._config.api_key:
@@ -1107,7 +1159,7 @@ class Client:
         for key, value in self._config.custom_headers.items():
             req.add_header(key, value)
         self._apply_workspace_scope(req, workspace_id)
-        with _open_product_response(req, self._config.timeout) as resp:
+        with self._watermark_transport.open(req, self._config.timeout) as resp:
             return _parse_response(_read_product_response(resp), _request_id(resp.headers), require_envelope=require_envelope, status=resp.status)
 
     def _public_raw_bytes(
@@ -1134,6 +1186,7 @@ class Client:
         content_type: str = "",
         query: Optional[dict[str, str]] = None,
         accept: str = "text/plain",
+        publication: Optional[tuple[str, str]] = None,
     ) -> tuple[int, str, bytes]:
         if query:
             path += "?" + urllib.parse.urlencode(query)
@@ -1142,30 +1195,21 @@ class Client:
         if content_type:
             req.add_header("Content-Type", content_type)
         for key, value in self._config.custom_headers.items():
+            if publication is not None and key.lower() in {"x-webapp-link", "x-webapp-session", "x-moi-publication"}:
+                continue
             req.add_header(key, value)
         self._apply_workspace_scope(req, "")
         self._clear_public_product_headers(req)
-        with _open_product_response(req, self._config.timeout, opener=urllib.request.build_opener()) as resp:
+        if publication is not None:
+            workspace_id, link_id = publication
+            # The route requires the publication workspace without a product role.
+            req.add_unredirected_header("X-Workspace-ID", workspace_id)
+            req.add_unredirected_header("X-MOI-Publication", link_id)
+            opener = urllib.request.build_opener(_NoRedirectHandler)
+        else:
+            opener = urllib.request.build_opener()
+        with self._watermark_transport.open(req, self._config.timeout, opener=opener) as resp:
             return resp.status, _request_id(resp.headers), _read_product_response(resp)
-
-    def _public_stream(
-        self,
-        method: str,
-        path: str,
-        *,
-        body: Optional[dict[str, Any]] = None,
-        accept: str = "text/event-stream",
-    ) -> Any:
-        data = json.dumps(body).encode("utf-8") if body is not None else None
-        req = urllib.request.Request(self._product_url(path), data=data, method=method)
-        req.add_header("Accept", accept)
-        if data is not None:
-            req.add_header("Content-Type", "application/json")
-        for key, value in self._config.custom_headers.items():
-            req.add_header(key, value)
-        self._apply_workspace_scope(req, "")
-        self._clear_public_product_headers(req)
-        return _open_product_response(req, self._config.timeout, opener=urllib.request.build_opener())
 
     def _raw_product_result(
         self,
@@ -1191,7 +1235,7 @@ class Client:
             req.add_header(key, value)
         self._apply_workspace_scope(req, workspace_id)
         try:
-            with urllib.request.urlopen(req, timeout=self._config.timeout) as resp:
+            with self._watermark_transport.open(req, self._config.timeout, raw=True) as resp:
                 return ProductResult(resp.status, dict(resp.headers.items()), _decode_result_body(resp.read()))
         except urllib.error.HTTPError as err:
             return ProductResult(err.code, dict(err.headers.items()), _decode_result_body(err.read()))
@@ -1231,7 +1275,7 @@ class Client:
         self._apply_workspace_scope(req, workspace_id)
         opener = urllib.request.build_opener() if allow_redirects else urllib.request.build_opener(_NoRedirectHandler)
         try:
-            with opener.open(req, timeout=self._config.timeout) as resp:
+            with self._watermark_transport.open(req, self._config.timeout, opener=opener, raw=True) as resp:
                 return HTTPResult(
                     resp.status,
                     dict(resp.headers.items()),
@@ -1278,7 +1322,7 @@ class Client:
         request_headers = dict(req.header_items())
 
         try:
-            with urllib.request.urlopen(req, timeout=self._config.timeout) as resp:
+            with self._watermark_transport.open(req, self._config.timeout, raw=True) as resp:
                 return ProductResult(resp.status, dict(resp.headers.items()), _decode_result_body(resp.read()), request_headers)
         except urllib.error.HTTPError as err:
             return ProductResult(err.code, dict(err.headers.items()), _decode_result_body(err.read()), request_headers)
@@ -1309,7 +1353,7 @@ class Client:
 
         self._apply_workspace_scope(req, workspace_id)
         try:
-            with urllib.request.urlopen(req, timeout=self._config.timeout) as resp:
+            with self._watermark_transport.open(req, self._config.timeout, raw=True) as resp:
                 return BytesResult(resp.status, dict(resp.headers.items()), resp.read())
         except urllib.error.HTTPError as err:
             return BytesResult(err.code, dict(err.headers.items()), err.read())
@@ -1326,7 +1370,7 @@ class WorkspaceService:
 
     def update(self, workspace_id: str, name: str) -> None:
         # body 用关键字传入；第三个位置参数是 workspace_id，dict 会触发 TypeError。
-        self._client._request("PATCH", f"/workspaces/{_path_id(workspace_id)}", body={"name": name})
+        self._client._request("PATCH", f"/workspaces/{_path_id(workspace_id)}", workspace_id=workspace_id, body={"name": name})
 
     def __init__(self, client: Client) -> None:
         self._client = client
@@ -1360,10 +1404,10 @@ class WorkspaceService:
 
     def delete(self, workspace_id: str, *opts: Callable[["QueryOptions"], None]) -> None:
         """Delete a workspace; with_query_param('wait', 'true') waits for account cleanup."""
-        self._client._request("DELETE", _with_query(f"/workspaces/{_path_id(workspace_id)}", opts))
+        self._client._request("DELETE", _with_query(f"/workspaces/{_path_id(workspace_id)}", opts), workspace_id=workspace_id)
 
     def delete_result(self, workspace_id: str, *opts: Callable[["QueryOptions"], None]) -> ProductResult:
-        return self._client._product_result("DELETE", _with_query(f"/workspaces/{_path_id(workspace_id)}", opts))
+        return self._client._product_result("DELETE", _with_query(f"/workspaces/{_path_id(workspace_id)}", opts), workspace_id=workspace_id)
 
 class WorkspaceHandle:
     def __init__(self, client: Client, workspace_id: str, name: str = "") -> None:
@@ -2118,6 +2162,7 @@ class ChannelInstanceRecord:
         self.callback_path = str(data.get("callback_path") or "")
         self.capabilities = _string_list(data.get("capabilities"))
         self.tool_ids = _string_list(data.get("tool_ids"))
+        self.tool_unavailable_reasons: dict[str, str] = dict(data.get("tool_unavailable_reasons") or {})
         self.config = dict(data.get("config") or {}) if isinstance(data.get("config"), dict) else {}
         self.last_test_status = str(data.get("last_test_status") or "")
         self.last_tested_at = str(data.get("last_tested_at") or "")
@@ -2767,10 +2812,9 @@ class DatabaseHandle:
         self.service().update_database_description(self.id, with_catalog_description(description))
         return self
 
-    def table(self, table_id: int) -> "TableHandle":
-        if not table_id:
-            raise ErrIDRequired
-        return TableHandle(self, table_id)
+    def table(self, name: str) -> "TableHandle":
+        """Select a table by name within this database."""
+        return TableHandle(self, name)
 
     def children(self, *opts: Callable[["CatalogListOptions"], None]) -> DatabaseChildrenResult:
         return self.service().database_children(self.id, *opts)
@@ -2786,7 +2830,7 @@ class DatabaseHandle:
     def tables(self) -> tuple[list["TableHandle"], DatabaseChildrenResult]:
         children = self.service().database_children(self.id)
         return [
-            TableHandle(self, _parse_positive_int_id(child.id, "table"), child.name)
+            TableHandle(self, child.name, _parse_positive_int_id(child.id, "table"))
             for child in children.list
             if child.type == "table"
         ], children
@@ -2798,7 +2842,7 @@ class DatabaseHandle:
         *opts: Callable[["CreateTableOptions"], None],
     ) -> tuple["TableHandle", CatalogCreateTableResult]:
         created = self.service().create_table(self.id, name, columns, *opts)
-        return TableHandle(self, created.id, name), created
+        return TableHandle(self, name, created.id), created
 
     def create_table_from_columns(
         self,
@@ -2832,9 +2876,9 @@ class DatabaseHandle:
         return VolumeHandle(self, created.id, name)
 
 class TableHandle:
-    def __init__(self, database: DatabaseHandle, table_id: int, name: str = "") -> None:
-        if not table_id:
-            raise ErrIDRequired
+    def __init__(self, database: DatabaseHandle, name: str, table_id: int = 0) -> None:
+        if not database.name or not isinstance(name, str) or not name:
+            raise ErrNameRequired
         self._database = database
         self.id = table_id
         self.name = name
@@ -2844,28 +2888,28 @@ class TableHandle:
         return self._database.service()
 
     def info(self, *opts: Callable[["TableLookupOptions"], None]) -> CatalogTableInfoResult:
-        return self.service().table_info(self.id, *opts)
+        return self.service().table_info(self._database.name, self.name, *opts)
 
     def data(self, *opts: Callable[["TableDataOptions"], None]) -> CatalogTableDataResult:
-        return self.service().table_data(self.id, *opts)
+        return self.service().table_data(self._database.name, self.name, *opts)
 
     def preview(self, *opts: Callable[["TableDataOptions"], None]) -> CatalogTableDataResult:
-        return self.service().preview_table(self.id, *opts)
+        return self.service().preview_table(self._database.name, self.name, *opts)
 
     def download(self) -> "StreamResponse":
-        return self.service().download_table(self.id)
+        return self.service().download_table(self._database.name, self.name)
 
     def full_path(self) -> PathResult:
-        return self.service().table_full_path(self.id)
+        return self.service().table_full_path(self._database.name, self.name)
 
     def truncate(self) -> None:
-        self.service().truncate_table(self.id)
+        self.service().truncate_table(self._database.name, self.name)
 
     def update_description(self, description: str) -> None:
-        self.service().update_table_description(self.id, description)
+        self.service().update_table_description(self._database.name, self.name, description)
 
     def delete(self) -> None:
-        self.service().delete_table(self.id)
+        self.service().delete_table(self._database.name, self.name)
 
 class VolumeHandle:
     def __init__(self, database: DatabaseHandle, volume_id: int, name: str) -> None:
@@ -3278,6 +3322,12 @@ class CustomOperatorHandle:
     def test_with_input(self, input: "CustomOperatorTestInput") -> CustomOperatorTestEnvelope:
         input.validate()
         return self.service().test_custom_operator(self.id, input)
+
+    def test_runs(self, *opts: Callable[["QueryOptions"], None]) -> CustomOperatorTestListEnvelope:
+        return self.service()._list_custom_operator_test_runs(self.id, *opts)
+
+    def test_run(self, execution_id: str) -> CustomOperatorTestEnvelope:
+        return self.service()._get_custom_operator_test_run(self.id, execution_id)
 
     def update(self, *opts: Callable[["CustomOperatorUpdateOptions"], None]) -> CustomOperator:
         return self.service().update_custom_operator(self.id, *opts)
@@ -4897,7 +4947,7 @@ class WorkspaceScopedService:
             raise ErrWorkspaceRequired
         return StreamResponse(self._client._stream(method, path, self._workspace_id, body, accept="*/*"))
 
-    def _raw_request(self, method: str, path: str, data: bytes, content_type: str, *, require_envelope: bool = False) -> Any:
+    def _raw_request(self, method: str, path: str, data: Any, content_type: str, *, require_envelope: bool = False) -> Any:
         if not self._workspace_id:
             raise ErrWorkspaceRequired
         return self._client._raw_request(method, path, self._workspace_id, data, content_type, require_envelope=require_envelope)
@@ -5247,6 +5297,7 @@ class IAMService(WorkspaceScopedService):
         cursor: str = "",
         q: str = "",
         limit: int = 0,
+        resource_ids: tuple[str, ...] | list[str] = (),
     ) -> ProductResult:
         query: dict[str, Any] = {
             "resource_type": resource_type,
@@ -5262,10 +5313,11 @@ class IAMService(WorkspaceScopedService):
             query["q"] = q
         if limit > 0:
             query["limit"] = limit
+        options = [with_query_param(key, str(value)) for key, value in query.items()]
+        options.append(with_query_values("resource_id", *resource_ids))
         return self._result(
             "GET",
-            f"/workspaces/{_path_id(self._workspace_id)}/iam/permissions/resources",
-            query=query,
+            _with_query(f"/workspaces/{_path_id(self._workspace_id)}/iam/permissions/resources", tuple(options)),
         )
 
     def list_permission_resources(
@@ -5279,24 +5331,22 @@ class IAMService(WorkspaceScopedService):
             raise ErrTypeRequired
         if not action_id:
             raise ErrActionRequired
-        query_options = list(options)
-        query = {
-            "resource_type": resource_type,
-            "action_id": action_id,
-            "purpose": purpose,
-        }
-        if not purpose:
-            del query["purpose"]
+        query_options = [with_query_param("resource_type", resource_type), with_query_param("action_id", action_id)]
+        if purpose:
+            query_options.append(with_query_param("purpose", purpose))
         option_values = ListOptions()
-        for option in query_options:
+        for option in options:
             option(option_values)
         for key, values in option_values.query.items():
-            query[key] = values[-1]
+            if key == "resource_id":
+                query_options.append(with_query_values(key, *values))
+            else:
+                query_options.append(with_query_param(key, values[-1]))
         return self._request(
             "GET",
             _with_query(
                 f"/workspaces/{_path_id(self._workspace_id)}/iam/permissions/resources",
-                tuple(with_query_param(key, value) for key, value in query.items()),
+                tuple(query_options),
             ),
         )
 
@@ -5848,96 +5898,33 @@ def _notify_runtime_mcp(client: Client, endpoint: str, request: RuntimeRPCReques
 
 
 class WebappService:
-    """Route-aligned escape hatch for anonymous Webapp routes; prefer typed AgentHandle helpers for publisher user-facing workflows; never forward product credentials or workspace/runtime grants."""
+    """Public Webapp page metadata. Member access and visitor sessions belong to the browser."""
 
     def __init__(self, client: Client) -> None:
         self._client = client
 
-    def _request(
-        self,
-        method: str,
-        path: str,
-        body: Optional[dict[str, Any]] = None,
-        opts: tuple[Callable[["QueryOptions"], None], ...] = (),
-    ) -> Any:
-        data = json.dumps(body).encode("utf-8") if body is not None else None
+    def current(self, workspace_id: str, link_id: str) -> dict[str, Any]:
+        """Fetch the current public page using its workspace and publication link ID."""
+        if not isinstance(workspace_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", workspace_id):
+            raise ErrWorkspaceRequired
+        if not isinstance(link_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{22}", link_id):
+            raise ErrIDRequired
         status, request_id, raw = self._client._public_raw_response(
-            method,
-            _with_query(path, opts),
-            body=data,
-            content_type="application/json" if data is not None else "",
+            "GET",
+            f"/workspaces/{workspace_id}/publications/current",
             accept="application/json",
-        )
-        return _parse_response(raw, request_id, require_envelope=True, status=status)
-
-    def resolve(self, body: dict[str, Any]) -> Any:
-        return self._request("POST", "/public/webapp/resolve", body)
-
-    def create_session(self, body: dict[str, Any]) -> Any:
-        return self._request("POST", "/public/webapp/session", body)
-
-    def refresh_session(self, body: dict[str, Any]) -> Any:
-        return self._request("POST", "/public/webapp/session/refresh", body)
-
-    def create_conversation(self, body: dict[str, Any], *opts: Callable[["QueryOptions"], None]) -> Any:
-        return self._request("POST", "/public/webapp/conversations", body, opts)
-
-    def fork_conversation(self, conversation_id: str, body: dict[str, Any], *opts: Callable[["QueryOptions"], None]) -> Any:
-        return self._request("POST", f"/public/webapp/conversations/{_path_id(conversation_id)}/forks", body, opts)
-
-    def list_conversations(self, *opts: Callable[["QueryOptions"], None]) -> Any:
-        return self._request("GET", "/public/webapp/conversations", opts=opts)
-
-    def rename_conversation(self, conversation_id: str, body: dict[str, Any], *opts: Callable[["QueryOptions"], None]) -> Any:
-        return self._request("PATCH", f"/public/webapp/conversations/{_path_id(conversation_id)}", body, opts)
-
-    def delete_conversation(self, conversation_id: str, *opts: Callable[["QueryOptions"], None]) -> Any:
-        return self._request("DELETE", f"/public/webapp/conversations/{_path_id(conversation_id)}", opts=opts)
-
-    def list_messages(self, conversation_id: str, *opts: Callable[["QueryOptions"], None]) -> Any:
-        return self._request("GET", f"/public/webapp/conversations/{_path_id(conversation_id)}/messages", opts=opts)
-
-    def list_task_events(self, conversation_id: str, task_id: str, *opts: Callable[["QueryOptions"], None]) -> Any:
-        path = f"/public/webapp/conversations/{_path_id(conversation_id)}/tasks/{_path_id(task_id)}/events"
-        return self._request("GET", path, opts=opts)
-
-    def submit_feedback(self, body: dict[str, Any], *opts: Callable[["QueryOptions"], None]) -> Any:
-        return self._request("POST", "/public/webapp/feedback", body, opts)
-
-    def call_mcp_app(self, body: dict[str, Any], *opts: Callable[["QueryOptions"], None]) -> Any:
-        return self._request("POST", "/public/webapp/mcp-apps/call", body, opts)
-
-    def read_mcp_app_resource(self, body: dict[str, Any], *opts: Callable[["QueryOptions"], None]) -> Any:
-        return self._request("POST", "/public/webapp/mcp-apps/resource", body, opts)
-
-    def a2a_stream(self, body: dict[str, Any], *opts: Callable[["QueryOptions"], None]) -> StreamResponse:
-        return StreamResponse(self._client._public_stream("POST", _with_query("/public/webapp/a2a", opts), body=body))
-
-    def _task_file_path(self, conversation_id: str, task_id: str, file_id: str, action: str) -> str:
-        return f"/public/webapp/conversations/{_path_id(conversation_id)}/tasks/{_path_id(task_id)}/files/{_path_id(file_id)}/{action}"
-
-    def download_task_file(self, conversation_id: str, task_id: str, file_id: str, *opts: Callable[["QueryOptions"], None]) -> StreamResponse:
-        path = _with_query(self._task_file_path(conversation_id, task_id, file_id, "download"), opts)
-        return StreamResponse(self._client._public_stream("GET", path, accept="*/*"))
-
-    def preview_task_file(self, conversation_id: str, task_id: str, file_id: str, *opts: Callable[["QueryOptions"], None]) -> StreamResponse:
-        path = _with_query(self._task_file_path(conversation_id, task_id, file_id, "preview"), opts)
-        return StreamResponse(self._client._public_stream("GET", path, accept="*/*"))
-
-    def upload_file(self, filename: str, data: bytes, *opts: Callable[["QueryOptions"], None], content_type: str = "application/octet-stream") -> Any:
-        boundary = "moi-product-sdk-" + uuid.uuid4().hex
-        body = _multipart_body(boundary, {}, [("file", filename, data)], file_content_type=content_type or "application/octet-stream")
-        status, request_id, raw = self._client._public_raw_response(
-            "POST", _with_query("/public/webapp/files", opts), body=body,
-            content_type=f"multipart/form-data; boundary={boundary}", accept="application/json",
+            publication=(workspace_id, link_id),
         )
         return _parse_response(raw, request_id, require_envelope=True, status=status)
 
 
 class SystemService:
     """Public bootstrap and operational diagnostics on the MOI gateway."""
-    def service_account_workspaces(self) -> ServiceAccountWorkspaceList:
-        return _product_message(self._client._request_endpoint("GET", self._client._native_url("/api/v1/service-accounts/workspaces")),ServiceAccountWorkspaceList(),"provisioner workspaces")
+    def service_account_workspaces(self, cursor: str = "") -> ServiceAccountWorkspaceList:
+        endpoint = self._client._native_url("/api/v1/service-accounts/workspaces")
+        if cursor:
+            endpoint += "?" + urllib.parse.urlencode({"limit": 20, "cursor": cursor})
+        return _product_message(self._client._request_endpoint("GET", endpoint),ServiceAccountWorkspaceList(),"provisioner workspaces")
 
     def service_account_assignable_roles(self, workspace_id: str) -> ServiceAccountRoleList:
         return _product_message(self._client._request_endpoint("GET", self._client._native_url(f"/api/v1/service-accounts/workspaces/{_path_id(workspace_id)}/assignable-roles")),ServiceAccountRoleList(),"provisioner roles")
@@ -6143,7 +6130,7 @@ class WorkspaceMemberService(WorkspaceScopedService):
     """Route-aligned escape hatch; prefer typed WorkspaceHandle member methods and WorkspaceMemberHandle for user-facing workflows."""
 
     def current_principal(self) -> CurrentWorkspacePrincipalResult:
-        return _current_workspace_principal_result(self._post("/user/info", None))
+        return _current_workspace_principal_result(self._post("/user/info", {"include_invitation_default": True, "include_external_identities": True}))
 
     def accept_invitation(self, invitation_id: str) -> WorkspaceInvitationAcceptResult:
         value = self._request("POST", f"/workspaces/invitations/{_path_id(invitation_id)}/accept", {})
@@ -6167,11 +6154,13 @@ class WorkspaceMemberService(WorkspaceScopedService):
         has_email = options.email is not None and bool(options.email.strip())
         has_mobile = options.mobile_number is not None and bool(options.mobile_number.strip())
         has_github = options.github_login is not None and bool(options.github_login.strip())
-        contacts = sum(1 for present in (has_email, has_mobile, has_github) if present)
+        contacts = sum(1 for present in (has_email, has_mobile, has_github, options.sso_account is not None) if present)
         if contacts == 0:
             raise ErrInvitationContactRequired
         if contacts > 1:
             raise ErrInvitationContactConflict
+        if options.sso_account is not None:
+            _validate_invitation_sso_account(options.sso_account)
         if has_mobile and re.fullmatch(r"1\d{10}", options.mobile_number) is None:
             raise ErrInvitationMobileNumberInvalid
         if has_github:
@@ -6184,11 +6173,13 @@ class WorkspaceMemberService(WorkspaceScopedService):
             options.github_login = login
         _validate_assigned_default_role(options.role_ids, default_role_id)
         body: dict[str, Any] = {"name": name, "default_role_id": default_role_id}
-        if options.email is not None:
+        if options.sso_account is not None:
+            body["sso_account"] = options.sso_account
+        if has_email:
             body["email"] = options.email
-        if options.mobile_number is not None:
+        if has_mobile:
             body["mobile_number"] = options.mobile_number
-        if options.github_login is not None:
+        if has_github:
             body["github_login"] = options.github_login
         if options.description is not None:
             body["description"] = options.description
@@ -6196,8 +6187,8 @@ class WorkspaceMemberService(WorkspaceScopedService):
             body["role_id_list"] = options.role_ids
         if options.tags is not None:
             body["tag_list"] = options.tags
-        if options.auto_accept:
-            body["auto_accept"] = True
+        if options.auto_accept is not None:
+            body["auto_accept"] = options.auto_accept
         return _workspace_member_invite_result(self._post("/user/create", body))
 
     def invite_raw(self, body: dict[str, Any]) -> WorkspaceMemberInviteResult:
@@ -6208,9 +6199,10 @@ class WorkspaceMemberService(WorkspaceScopedService):
 
     def resolve_invitation_sso_account(self, account: str) -> WorkspaceMemberResolveResult:
         """Read-only enterprise SSO invitation account search (POST /user/resolve)."""
-        if not account or len(account) > 128 or account != account.strip() or re.search(r"\s", account):
-            raise ErrInvitationAccountInvalid
-        return _workspace_member_resolve_result(self._post("/user/resolve", {"sso_account": account}))
+        _validate_invitation_sso_account(account)
+        return _workspace_member_resolve_result(
+            self._post("/user/resolve", {"sso_account": account, "include_invitation_state": True})
+        )
 
     def member(self, user_id: str) -> WorkspaceMember:
         if not user_id:
@@ -6298,8 +6290,10 @@ class CatalogService(WorkspaceScopedService):
     def folder_references(self, id: int) -> RefListResult:
         return _product_message(self._request("POST", "/catalog/folder/ref_list", {"id":id}), RefListResult(), "catalog references")
 
-    def table_references(self, id: int) -> RefListResult:
-        return _product_message(self._request("POST", "/catalog/table/ref_list", {"id":id}), RefListResult(), "catalog references")
+    def table_references(self, database: str, table: str) -> RefListResult:
+        if not database or not table:
+            raise ErrNameRequired
+        return _product_message(self._request("POST", "/catalog/table/ref_list", {"db_name": database, "table_name": table}), RefListResult(), "catalog references")
 
     def catalog_file_content(self, file_id: str, capability: str) -> StreamResponse:
         return self._download("GET", f"/catalog-files/{_path_id(file_id)}/content?" + urllib.parse.urlencode({"capability": capability}))
@@ -6319,7 +6313,7 @@ class CatalogService(WorkspaceScopedService):
 
     def workspace_table_columns(self, request: WorkspaceTableColumnsRequest) -> WorkspaceTableOverviewItem:
         if not isinstance(request, WorkspaceTableColumnsRequest): raise TypeError("request must be WorkspaceTableColumnsRequest")
-        body = {"database_id":request.database_id,"table_id":request.table_id,"table_name":request.table_name}
+        body = {"db_name": request.db_name, "table_name": request.table_name}
         return _product_message(self._request("POST","/table/columns",body),WorkspaceTableOverviewItem(),"workspace table columns")
 
     def workspace_database_tables(self, database_id: int) -> WorkspaceTableOverviewResult:
@@ -6328,8 +6322,12 @@ class CatalogService(WorkspaceScopedService):
     def workspace_table_overview(self) -> WorkspaceTableOverviewResult:
         return _product_message(self._request("POST","/table/overview",{}),WorkspaceTableOverviewResult(),"workspace table overview")
 
-    def preview_workspace_file(self, file_id: str) -> StreamResponse:
-        return self._download("GET", f"/workspaces/{_path_id(self._workspace_id)}/files/{_path_id(file_id)}/preview")
+    def preview_workspace_file(self, file_id: str, *, width: Optional[int] = None) -> StreamResponse:
+        """Stream the inline preview, optionally requesting an image thumbnail."""
+        path = f"/workspaces/{_path_id(self._workspace_id)}/files/{_path_id(file_id)}/preview"
+        if width is not None:
+            path += "?" + urllib.parse.urlencode({"width": width})
+        return self._download("GET", path)
 
     def health(self) -> HealthResult:
         return _health_result(self._request("GET", "/catalog/healthz"))
@@ -6585,6 +6583,12 @@ class CatalogService(WorkspaceScopedService):
             raise ErrIDRequired
         return _path_result(self._catalog_post("/catalog/volume/full_path", {"id": volume_id}))
 
+    def volume_full_paths(self, volume_ids: list[int]) -> VolumePathsResult:
+        if not volume_ids or any(volume_id <= 0 for volume_id in volume_ids):
+            raise ErrIDRequired
+        data = self._catalog_post("/catalog/volume/full_paths", {"volume_ids": volume_ids})
+        return _product_message(data, VolumePathsResult(), "volume paths data")
+
     def volume_full_path_raw(self, body: dict[str, Any]) -> PathResult:
         return _path_result(self._catalog_post("/catalog/volume/full_path", body))
 
@@ -6622,47 +6626,63 @@ class CatalogService(WorkspaceScopedService):
             raise ErrColumnsRequired
         return self.create_table(database_id, name, [column.to_dict() for column in columns], *opts)
 
-    def table_info(self, table_id: int, *opts: Callable[["TableLookupOptions"], None]) -> CatalogTableInfoResult:
-        body = _table_lookup_body(table_id, opts)
+    def table_info(self, database: str, table: str, *opts: Callable[["TableLookupOptions"], None]) -> CatalogTableInfoResult:
+        body = _table_lookup_body({"db_name": database, "table_name": table}, opts)
+        body["include_relation_type"] = True
+        return _catalog_table_info_result(self._catalog_post("/catalog/table/info", body))
+
+    def system_table_info(self, database: str, table: str, *opts: Callable[["TableLookupOptions"], None]) -> CatalogTableInfoResult:
+        body = _table_lookup_body({"database_name": database, "name": table}, opts)
         body["include_relation_type"] = True
         return _catalog_table_info_result(self._catalog_post("/catalog/table/info", body))
 
     def table_info_raw(self, body: dict[str, Any]) -> CatalogTableInfoResult:
         return _catalog_table_info_result(self._catalog_post("/catalog/table/info", body))
 
-    def multi_table_info(self, *table_ids: int) -> CatalogMultiTableInfoResult:
-        return _catalog_multi_table_info_result(self._catalog_post("/catalog/table/multi_info", {"ids": list(table_ids), "include_relation_type": True}))
+    def multi_table_info(self, *tables: tuple[str, str]) -> CatalogMultiTableInfoResult:
+        selectors = [{"db_name": database, "table_name": table} for database, table in tables]
+        return _catalog_multi_table_info_result(self._catalog_post("/catalog/table/multi_info", {"tables": selectors, "include_relation_type": True}))
 
     def multi_table_info_raw(self, body: dict[str, Any]) -> CatalogMultiTableInfoResult:
         return _catalog_multi_table_info_result(self._catalog_post("/catalog/table/multi_info", body))
 
-    def update_table_description(self, table_id: int, description: str) -> None:
-        self._catalog_post("/catalog/table/update", {"id": table_id, "description": description})
+    def update_table_description(self, database: str, table: str, description: str) -> None:
+        if not database or not table:
+            raise ErrNameRequired
+        self._catalog_post("/catalog/table/update", {"db_name": database, "table_name": table, "description": description})
 
-    def delete_table(self, table_id: int) -> None:
-        if not table_id:
-            raise ErrIDRequired
-        self._catalog_post("/catalog/table/delete", {"id": table_id})
+    def delete_table(self, database: str, table: str) -> None:
+        if not database or not table:
+            raise ErrNameRequired
+        self._catalog_post("/catalog/table/delete", {"db_name": database, "table_name": table})
 
     def delete_table_raw(self, body: dict[str, Any]) -> None:
         self._catalog_post("/catalog/table/delete", body)
 
-    def table_data(self, table_id: int, *opts: Callable[["TableDataOptions"], None]) -> CatalogTableDataResult:
-        return _catalog_table_data_result(self._catalog_post("/catalog/table/data", _table_data_body(table_id, opts)))
+    def table_data(self, database: str, table: str, *opts: Callable[["TableDataOptions"], None]) -> CatalogTableDataResult:
+        return _catalog_table_data_result(self._catalog_post("/catalog/table/data", _table_data_body({"db_name": database, "table_name": table}, opts)))
+
+    def system_table_data(self, database: str, table: str, *opts: Callable[["TableDataOptions"], None]) -> CatalogTableDataResult:
+        return _catalog_table_data_result(self._catalog_post("/catalog/table/data", _table_data_body({"database_name": database, "name": table}, opts)))
 
     def table_data_raw(self, body: dict[str, Any]) -> CatalogTableDataResult:
         return _catalog_table_data_result(self._catalog_post("/catalog/table/data", body))
 
-    def preview_table(self, table_id: int, *opts: Callable[["TableDataOptions"], None]) -> CatalogTableDataResult:
-        return _catalog_table_data_result(self._catalog_post("/catalog/table/preview", _table_data_body(table_id, opts)))
+    def preview_table(self, database: str, table: str, *opts: Callable[["TableDataOptions"], None]) -> CatalogTableDataResult:
+        return _catalog_table_data_result(self._catalog_post("/catalog/table/preview", _table_data_body({"db_name": database, "table_name": table}, opts)))
+
+    def preview_system_table(self, database: str, table: str, *opts: Callable[["TableDataOptions"], None]) -> CatalogTableDataResult:
+        return _catalog_table_data_result(self._catalog_post("/catalog/table/preview", _table_data_body({"database_name": database, "name": table}, opts)))
 
     def preview_table_raw(self, body: dict[str, Any]) -> CatalogTableDataResult:
         return _catalog_table_data_result(self._catalog_post("/catalog/table/preview", body))
 
-    def download_table(self, table_id: int) -> StreamResponse:
-        if not table_id:
-            raise ErrIDRequired
-        return self._download("POST", "/catalog/table/download", {"id": table_id})
+    def download_table(self, database: str, table: str) -> StreamResponse:
+        if not database:
+            raise ErrDatabaseRequired
+        if not table:
+            raise ErrTableRequired
+        return self._download("POST", "/catalog/table/download", {"db_name": database, "table_name": table})
 
     def table_exists(self, database_id: int, name: str) -> BoolDataResult:
         if not database_id:
@@ -6674,18 +6694,18 @@ class CatalogService(WorkspaceScopedService):
     def table_exists_raw(self, body: dict[str, Any]) -> BoolDataResult:
         return _bool_data_result(self._catalog_post("/catalog/table/exist", body))
 
-    def table_full_path(self, table_id: int) -> PathResult:
-        if not table_id:
-            raise ErrIDRequired
-        return _path_result(self._catalog_post("/catalog/table/full_path", {"id": table_id}))
+    def table_full_path(self, database: str, table: str) -> PathResult:
+        if not database or not table:
+            raise ErrNameRequired
+        return _path_result(self._catalog_post("/catalog/table/full_path", {"db_name": database, "table_name": table}))
 
     def table_full_path_raw(self, body: dict[str, Any]) -> PathResult:
         return _path_result(self._catalog_post("/catalog/table/full_path", body))
 
-    def truncate_table(self, table_id: int) -> None:
-        if not table_id:
-            raise ErrIDRequired
-        self._catalog_post("/catalog/table/truncate", {"id": table_id})
+    def truncate_table(self, database: str, table: str) -> None:
+        if not database or not table:
+            raise ErrNameRequired
+        self._catalog_post("/catalog/table/truncate", {"db_name": database, "table_name": table})
 
     def truncate_table_raw(self, body: dict[str, Any]) -> None:
         self._catalog_post("/catalog/table/truncate", body)
@@ -6780,7 +6800,10 @@ class CatalogService(WorkspaceScopedService):
     def upload_file(self, file_path: str) -> UploadFileResult:
         """Upload a caller-supplied local file path; local file input convenience method, not AI file-discovery, local-filesystem probing, filename inference, or default upload entry point."""
         with open(file_path, "rb") as file:
-            return self.upload(os.path.basename(file_path), file.read())
+            body, content_type = self._upload_file_payload(
+                os.path.basename(file_path), file, os.fstat(file.fileno()).st_size
+            )
+            return _upload_file_result(self._raw_request("POST", "/catalog/file/upload", body, content_type))
 
     def upload(self, filename: str, data: bytes, *, content_type: str = "application/octet-stream", external_source_uri: Optional[str] = None) -> UploadFileResult:
         body, content_type = self._upload_payload(filename, data, content_type, external_source_uri=external_source_uri)
@@ -6792,7 +6815,13 @@ class CatalogService(WorkspaceScopedService):
     def upload_private_file(self, file_path: str) -> UploadFileResult:
         """Upload a caller-supplied local file path to the current user's private Catalog volume; local file input convenience method, not AI file-discovery, local-filesystem probing, filename inference, or default upload entry point."""
         with open(file_path, "rb") as file:
-            return self.upload_private(os.path.basename(file_path), file.read())
+            workspace_id = _path_id(self._workspace_id)
+            body, content_type = self._upload_file_payload(
+                os.path.basename(file_path), file, os.fstat(file.fileno()).st_size
+            )
+            return _upload_file_result(
+                self._raw_request("POST", f"/workspaces/{workspace_id}/catalog-files/uploads", body, content_type)
+            )
 
     def upload_private(self, filename: str, data: bytes, *, content_type: str = "application/octet-stream") -> UploadFileResult:
         workspace_id = _path_id(self._workspace_id)
@@ -6844,6 +6873,11 @@ class CatalogService(WorkspaceScopedService):
         """Delete an unreferenced workspace file through Catalog."""
         workspace_id = _path_id(self._workspace_id)
         self._request("DELETE", f"/workspaces/{workspace_id}/files/{_path_id(file_id)}")
+
+    def _upload_file_payload(self, filename: str, file: Any, file_size: int) -> tuple[_MultipartFileBody, str]:
+        boundary = "moi-product-sdk-" + uuid.uuid4().hex
+        body = _MultipartFileBody(boundary, "file", filename, file, file_size)
+        return body, f"multipart/form-data; boundary={boundary}"
 
     def _upload_payload(self, filename: str, data: bytes, content_type: str = "application/octet-stream", external_source_uri: Optional[str] = None) -> tuple[bytes, str]:
         if not filename:
@@ -7232,13 +7266,13 @@ class KnowledgeService(WorkspaceScopedService):
         self,
         model_id: str,
         file_ids: list[str],
-        table_ids: list[int],
+        tables: list[dict[str, str]],
     ) -> SemanticModelSourceExistenceResult:
         return _semantic_model_source_existence_result(
             self._request(
                 "POST",
                 f"/semantic-models/{_path_id(model_id)}/sources/existence",
-                {"file_ids": file_ids, "table_ids": table_ids},
+                {"file_ids": file_ids, "tables": tables},
             )
         )
 
@@ -7255,9 +7289,6 @@ class KnowledgeService(WorkspaceScopedService):
         return _semantic_model_append_sources_result(
             self._request("POST", f"/semantic-models/{_path_id(model_id)}/sources", body)
         )
-
-    def backfill_legacy_sources(self, model_id: str) -> SemanticMutationResult:
-        return _semantic_mutation_result(self._request("POST", f"/semantic-models/{_path_id(model_id)}/sources/backfill-legacy"))
 
     def delete_source(self, model_id: str, source_id: str) -> SemanticMutationResult:
         model_path, source_path = _semantic_model_source_path(model_id, source_id)
@@ -8094,6 +8125,24 @@ class WorkflowService(WorkspaceScopedService):
             body["wait_timeout_seconds"] = input.wait_timeout_seconds
         return _custom_operator_test_envelope(self._request("POST", f"/workflow/v2/custom-operators/{_path_id(operator_id)}/test-run", body))
 
+    def _list_custom_operator_test_runs(
+        self, operator_id: str, *opts: Callable[["QueryOptions"], None]
+    ) -> CustomOperatorTestListEnvelope:
+        return _custom_operator_test_list_envelope(
+            self._request(
+                "GET",
+                _with_query(f"/workflow/v2/custom-operators/{_path_id(operator_id)}/test-runs", opts),
+            )
+        )
+
+    def _get_custom_operator_test_run(self, operator_id: str, execution_id: str) -> CustomOperatorTestEnvelope:
+        return _custom_operator_test_envelope(
+            self._request(
+                "GET",
+                f"/workflow/v2/custom-operators/{_path_id(operator_id)}/test-runs/{_path_id(execution_id)}",
+            )
+        )
+
     def update_custom_operator(self, operator_id: str, *opts: Callable[["CustomOperatorUpdateOptions"], None]) -> CustomOperator:
         return _custom_operator(self._request("PUT", f"/workflow/v2/custom-operators/{_path_id(operator_id)}", _custom_operator_update_body(opts)))
 
@@ -8298,7 +8347,8 @@ class AgentService(WorkspaceScopedService):
             scheme = "ws"
         else:
             raise Error("ErrEndpointSchemeUnsupported", "product endpoint must use http or https")
-        target = urllib.parse.urlunsplit((scheme, endpoint.netloc, endpoint.path, "", ""))
+        query = urllib.parse.urlencode({"workspace_id": self._workspace_id})
+        target = urllib.parse.urlunsplit((scheme, endpoint.netloc, endpoint.path, query, ""))
         connection = websocket.create_connection(
             target,
             timeout=self._client._config.timeout,
@@ -8315,7 +8365,7 @@ class AgentService(WorkspaceScopedService):
         return self._connect_browser(task_id, compression, read_only=True)
 
     def _connect_browser(self, task_id: str, compression: bool, read_only: bool):
-        from urllib.parse import urlsplit, urlunsplit
+        from urllib.parse import urlencode, urlsplit, urlunsplit
         from websockets.sync.client import connect
         from websockets.exceptions import InvalidStatus
         from .agent_browser import AgentBrowser
@@ -8325,7 +8375,10 @@ class AgentService(WorkspaceScopedService):
         if not isinstance(proof, dict) or not isinstance(proof.get("token"), str) or not proof["token"]:
             raise Error(ERR_RESPONSE_INVALID, "browser token response has no token")
         endpoint = urlsplit(self._client._product_url(path + "/stream"))
-        target = urlunsplit(("wss" if endpoint.scheme == "https" else "ws", endpoint.netloc, endpoint.path, "mode=view" if read_only else endpoint.query, ""))
+        query = {"workspace_id": self._workspace_id}
+        if read_only:
+            query["mode"] = "view"
+        target = urlunsplit(("wss" if endpoint.scheme == "https" else "ws", endpoint.netloc, endpoint.path, urlencode(query), ""))
         timeout = self._client._config.timeout
         try:
             connection = connect(target, origin=f"{endpoint.scheme}://{endpoint.netloc}",
@@ -8506,9 +8559,17 @@ class AgentService(WorkspaceScopedService):
         path = f"/workspaces/{_path_id(self._workspace_id)}/agent-cards"
         return _product_message(self._request("GET", _with_query(path, opts), None), AgentCatalogCardListResult(), "agent catalog card data")
 
+    def _a2a_path(self, selector: "AgentSelector") -> str:
+        if not selector.agent_id:
+            return "/agents/a2a"
+        path = _agent_resource_path(self._workspace_id, "agents", f"/{_path_id(selector.agent_id)}/a2a")
+        if selector.agent_workspace_id:
+            path += "?" + urllib.parse.urlencode({"agent_workspace_id": selector.agent_workspace_id})
+        return path
+
     def a2a(self, req: "AgentA2ARequest") -> AgentA2AResult:
         _validate_agent_a2a_request(req, stream=False)
-        result = _agent_a2a_result(self._request("POST", "/agents/a2a", req.to_dict()))
+        result = _agent_a2a_result(self._request("POST", self._a2a_path(req.selector), req.to_dict()))
         if req.request.method == A2A_METHOD_SEND and not req.request.no_wait:
             result = self._a2a_follow_send(req.selector, result)
         return result
@@ -8609,7 +8670,7 @@ class AgentService(WorkspaceScopedService):
         if budget < timeout:
             timeout = max(budget, 0.001)
         try:
-            return StreamResponse(self._client._stream("POST", "/agents/a2a", self._workspace_id, body, timeout=timeout))
+            return StreamResponse(self._client._stream("POST", self._a2a_path(selector), self._workspace_id, body, timeout=timeout))
         except Error as err:
             raise _a2a_follow_error(task_id, err) from err
 
@@ -8678,7 +8739,7 @@ class AgentService(WorkspaceScopedService):
 
     def a2a_stream(self, req: "AgentA2ARequest") -> StreamResponse:
         _validate_agent_a2a_request(req, stream=True)
-        return self._stream("POST", "/agents/a2a", req.to_dict())
+        return self._stream("POST", self._a2a_path(req.selector), req.to_dict())
 
     def load_agent_package(self, archive: bytes) -> Any:
         """Load a raw .moiagent archive into the workspace."""
@@ -8689,10 +8750,10 @@ class AgentService(WorkspaceScopedService):
             "application/vnd.moi.agent+zip",
         )
 
-    def upload_workspace_file(self, filename: str, data: bytes) -> Any:
+    def upload_workspace_file(self, filename: str, data: bytes, *opts: Callable[["QueryOptions"], None]) -> Any:
         """Upload a file to the workspace file resource."""
         body, content_type = self._agent_upload_payload(filename, data)
-        return self._raw_request("POST", _agent_resource_path(self._workspace_id, "files", ""), body, content_type)
+        return self._raw_request("POST", _with_query(_agent_resource_path(self._workspace_id, "files", ""), opts), body, content_type)
 
     def inspect_skill_package(self, filename: str, archive: bytes) -> Any:
         """Validate a skill package before importing it."""
@@ -10993,31 +11054,8 @@ def with_column_load_option(column: str, data_from: str) -> Callable[[CreateTabl
 
 class TableLookupOptions:
     def __init__(self) -> None:
-        self.name: Optional[str] = None
-        self.database_id: Optional[int] = None
-        self.database_name: Optional[str] = None
         self.include_external_source = False
         self.include_stats: Optional[bool] = None
-
-def with_table_lookup_name(name: str) -> Callable[[TableLookupOptions], None]:
-    def apply(options: TableLookupOptions) -> None:
-        options.name = name
-
-    return apply
-
-def with_table_lookup_database_id(database_id: int) -> Callable[[TableLookupOptions], None]:
-    def apply(options: TableLookupOptions) -> None:
-        options.database_id = database_id
-
-    return apply
-
-def with_table_lookup_database_name(database_name: str) -> Callable[[TableLookupOptions], None]:
-    """Look up a MatrixOne system table by system database name (mutually exclusive with database_id)."""
-
-    def apply(options: TableLookupOptions) -> None:
-        options.database_name = database_name
-
-    return apply
 
 def with_table_lookup_include_stats(include: bool) -> Callable[[TableLookupOptions], None]:
     def apply(options: TableLookupOptions) -> None:
@@ -11035,9 +11073,6 @@ class TableDataOptions:
     def __init__(self) -> None:
         self.page: Optional[int] = None
         self.page_size: Optional[int] = None
-        self.name: Optional[str] = None
-        self.database_id: Optional[int] = None
-        self.database_name: Optional[str] = None
         self.preview_lines: Optional[int] = None
         self.include_total: Optional[bool] = None
 
@@ -11050,26 +11085,6 @@ def with_table_data_page(page: int) -> Callable[[TableDataOptions], None]:
 def with_table_data_page_size(page_size: int) -> Callable[[TableDataOptions], None]:
     def apply(options: TableDataOptions) -> None:
         options.page_size = page_size
-
-    return apply
-
-def with_table_data_name(name: str) -> Callable[[TableDataOptions], None]:
-    def apply(options: TableDataOptions) -> None:
-        options.name = name
-
-    return apply
-
-def with_table_data_database_id(database_id: int) -> Callable[[TableDataOptions], None]:
-    def apply(options: TableDataOptions) -> None:
-        options.database_id = database_id
-
-    return apply
-
-def with_table_data_database_name(database_name: str) -> Callable[[TableDataOptions], None]:
-    """Read sample/preview data for a MatrixOne system table by database name."""
-
-    def apply(options: TableDataOptions) -> None:
-        options.database_name = database_name
 
     return apply
 
@@ -12924,6 +12939,8 @@ class SemanticModelWithSourcesOptions:
         self.target_catalog_id: Optional[int] = None
         self.files: Any = None
         self.image_index_enabled: Optional[bool] = None
+        self.embedding_dimension: Optional[int] = None
+        self.image_embedding_dimension: Optional[int] = None
         self.source_selections: Optional[list["SemanticModelSourceSelectionInput"]] = None
 
 def with_semantic_model_with_sources_target_catalog_id(catalog_id: int) -> Callable[[SemanticModelWithSourcesOptions], None]:
@@ -12950,6 +12967,18 @@ def with_semantic_model_with_sources_files(files: Any) -> Callable[[SemanticMode
 
     return apply
 
+def with_semantic_model_with_sources_embedding_dimension(dimension: int) -> Callable[[SemanticModelWithSourcesOptions], None]:
+    def apply(options: SemanticModelWithSourcesOptions) -> None:
+        options.embedding_dimension = dimension
+    return apply
+
+
+def with_semantic_model_with_sources_image_embedding_dimension(dimension: int) -> Callable[[SemanticModelWithSourcesOptions], None]:
+    def apply(options: SemanticModelWithSourcesOptions) -> None:
+        options.image_embedding_dimension = dimension
+    return apply
+
+
 def with_semantic_model_with_sources_image_index_enabled(enabled: bool) -> Callable[[SemanticModelWithSourcesOptions], None]:
     def apply(options: SemanticModelWithSourcesOptions) -> None:
         options.image_index_enabled = enabled
@@ -12960,12 +12989,26 @@ class SemanticModelEmptyOptions:
     def __init__(self) -> None:
         self.description: Optional[str] = None
         self.image_index_enabled: Optional[bool] = None
+        self.embedding_dimension: Optional[int] = None
+        self.image_embedding_dimension: Optional[int] = None
 
 def with_semantic_model_empty_description(description: str) -> Callable[[SemanticModelEmptyOptions], None]:
     def apply(options: SemanticModelEmptyOptions) -> None:
         options.description = description
 
     return apply
+
+def with_semantic_model_empty_embedding_dimension(dimension: int) -> Callable[[SemanticModelEmptyOptions], None]:
+    def apply(options: SemanticModelEmptyOptions) -> None:
+        options.embedding_dimension = dimension
+    return apply
+
+
+def with_semantic_model_empty_image_embedding_dimension(dimension: int) -> Callable[[SemanticModelEmptyOptions], None]:
+    def apply(options: SemanticModelEmptyOptions) -> None:
+        options.image_embedding_dimension = dimension
+    return apply
+
 
 def with_semantic_model_empty_image_index_enabled(enabled: bool) -> Callable[[SemanticModelEmptyOptions], None]:
     def apply(options: SemanticModelEmptyOptions) -> None:
@@ -12984,7 +13027,8 @@ class SemanticModelSourceInput:
         table_config: str = "",
         file_id: str = "",
         volume_id: int = 0,
-        table_id: int = 0,
+        db_name: str = "",
+        table_name: str = "",
     ) -> None:
         self.source_type = source_type
         self.file_name = file_name
@@ -12993,7 +13037,8 @@ class SemanticModelSourceInput:
         self.table_config = table_config
         self.file_id = file_id
         self.volume_id = volume_id
-        self.table_id = table_id
+        self.db_name = db_name
+        self.table_name = table_name
 
     def body(self) -> dict[str, Any]:
         body: dict[str, Any] = {"source_type": self.source_type}
@@ -13009,8 +13054,9 @@ class SemanticModelSourceInput:
             body["file_id"] = self.file_id
         if self.volume_id:
             body["volume_id"] = self.volume_id
-        if self.table_id:
-            body["table_id"] = self.table_id
+        if self.db_name or self.table_name:
+            body["db_name"] = self.db_name
+            body["table_name"] = self.table_name
         return body
 
 class SemanticModelSourceSelectionFilters:
@@ -13035,34 +13081,38 @@ class SemanticModelSourceSelectionInput:
         kind: str,
         *,
         database_id: int = 0,
+        db_name: str = "",
         volume_id: int = 0,
         all_selected: bool = False,
-        selected_table_ids: Optional[list[int]] = None,
-        excluded_table_ids: Optional[list[int]] = None,
+        selected_table_names: Optional[list[str]] = None,
+        excluded_table_names: Optional[list[str]] = None,
         selected_file_ids: Optional[list[str]] = None,
         excluded_file_ids: Optional[list[str]] = None,
         filters: Optional[SemanticModelSourceSelectionFilters] = None,
     ) -> None:
         self.kind = kind
         self.database_id = database_id
+        self.db_name = db_name
         self.volume_id = volume_id
         self.all_selected = all_selected
-        self.selected_table_ids = selected_table_ids or []
-        self.excluded_table_ids = excluded_table_ids or []
+        self.selected_table_names = selected_table_names or []
+        self.excluded_table_names = excluded_table_names or []
         self.selected_file_ids = selected_file_ids or []
         self.excluded_file_ids = excluded_file_ids or []
         self.filters = filters
 
     def body(self) -> dict[str, Any]:
         body: dict[str, Any] = {"kind": self.kind, "all_selected": self.all_selected}
+        if self.db_name:
+            body["db_name"] = self.db_name
         if self.database_id:
             body["database_id"] = self.database_id
         if self.volume_id:
             body["volume_id"] = self.volume_id
-        if self.selected_table_ids:
-            body["selected_table_ids"] = self.selected_table_ids
-        if self.excluded_table_ids:
-            body["excluded_table_ids"] = self.excluded_table_ids
+        if self.selected_table_names:
+            body["selected_table_names"] = self.selected_table_names
+        if self.excluded_table_names:
+            body["excluded_table_names"] = self.excluded_table_names
         if self.selected_file_ids:
             body["selected_file_ids"] = self.selected_file_ids
         if self.excluded_file_ids:
@@ -13522,15 +13572,21 @@ def with_member_filter(name: str, *values: str) -> Callable[[WorkspaceMemberList
 
     return apply
 
+def _validate_invitation_sso_account(account: str) -> None:
+    if not account or len(account.encode("utf-8")) > 128 or re.search(r"\s", account):
+        raise ErrInvitationAccountInvalid
+
+
 class CreateUserOptions:
     def __init__(self) -> None:
         self.email: Optional[str] = None
         self.mobile_number: Optional[str] = None
         self.github_login: Optional[str] = None
+        self.sso_account: Optional[str] = None
         self.description: Optional[str] = None
         self.role_ids: Optional[list[int]] = None
         self.tags: Optional[list[dict[str, Any]]] = None
-        self.auto_accept: bool = False
+        self.auto_accept: Optional[bool] = None
 
 def with_user_email(email: str) -> Callable[[CreateUserOptions], None]:
     def apply(options: CreateUserOptions) -> None:
@@ -13544,7 +13600,15 @@ def with_user_github_login(login: str) -> Callable[[CreateUserOptions], None]:
 
     return apply
 
+def with_user_sso_account(account: str) -> Callable[[CreateUserOptions], None]:
+    """Select an exact enterprise SSO account as the sole invitation contact."""
+    def apply(options: CreateUserOptions) -> None:
+        options.sso_account = account
+
+    return apply
+
 def with_user_auto_accept(auto_accept: bool) -> Callable[[CreateUserOptions], None]:
+    """Omit to use the server default. Existing GitHub users are always seated immediately."""
     def apply(options: CreateUserOptions) -> None:
         options.auto_accept = auto_accept
 
@@ -13642,42 +13706,24 @@ def _add_create_table_options(body: dict[str, Any], opts: tuple[Callable[[Create
     if options.column_load_options:
         body["column_load_options"] = options.column_load_options
 
-def _table_lookup_body(table_id: int, opts: tuple[Callable[[TableLookupOptions], None], ...]) -> dict[str, Any]:
+def _table_lookup_body(body: dict[str, Any], opts: tuple[Callable[[TableLookupOptions], None], ...]) -> dict[str, Any]:
     options = TableLookupOptions()
     for opt in opts:
         opt(options)
-    body: dict[str, Any] = {}
-    if table_id:
-        body["id"] = table_id
-    if options.name is not None:
-        body["name"] = options.name
-    if options.database_id is not None:
-        body["database_id"] = options.database_id
-    if options.database_name is not None:
-        body["database_name"] = options.database_name
     if options.include_stats is not None:
         body["include_stats"] = options.include_stats
     if options.include_external_source:
         body["include_external_source"] = True
     return body
 
-def _table_data_body(table_id: int, opts: tuple[Callable[[TableDataOptions], None], ...]) -> dict[str, Any]:
+def _table_data_body(body: dict[str, Any], opts: tuple[Callable[[TableDataOptions], None], ...]) -> dict[str, Any]:
     options = TableDataOptions()
     for opt in opts:
         opt(options)
-    body: dict[str, Any] = {}
-    if table_id:
-        body["id"] = table_id
     if options.page is not None:
         body["page"] = options.page
     if options.page_size is not None:
         body["page_size"] = options.page_size
-    if options.name is not None:
-        body["name"] = options.name
-    if options.database_id is not None:
-        body["database_id"] = options.database_id
-    if options.database_name is not None:
-        body["database_name"] = options.database_name
     if options.preview_lines is not None:
         body["preview_lines"] = options.preview_lines
     if options.include_total is not None:
@@ -14561,16 +14607,16 @@ def _data_share_publish_update_body(opts: tuple[Callable[[DataSharePublishUpdate
 def _validate_data_share_scope(scope: Optional[DataShareScope]) -> None:
     if scope is None or scope.mode not in ("all", "selected"):
         raise ErrTableScopeRequired
-    object_ids = list(scope.object_ids)
-    if scope.mode == "all" and object_ids:
+    table_names = list(scope.table_names)
+    if scope.mode == "all" and table_names:
         raise ErrTableScopeRequired
-    if scope.mode == "selected" and (not object_ids or any(not object_id for object_id in object_ids) or len(set(object_ids)) != len(object_ids)):
+    if scope.mode == "selected" and (not table_names or any(not table_name for table_name in table_names) or len(set(table_names)) != len(table_names)):
         raise ErrTableScopeRequired
 
 def _data_share_scope_body(scope: DataShareScope) -> dict[str, Any]:
     body: dict[str, Any] = {"mode": scope.mode}
-    if scope.object_ids:
-        body["object_ids"] = list(scope.object_ids)
+    if scope.table_names:
+        body["table_names"] = list(scope.table_names)
     return body
 
 def _semantic_model_body(name: str, opts: tuple[Callable[[SemanticModelOptions], None], ...]) -> dict[str, Any]:
@@ -14601,6 +14647,10 @@ def _semantic_model_with_sources_body(
         body["description"] = options.description
     if options.files is not None:
         body["files"] = options.files
+    if options.embedding_dimension is not None:
+        body["embedding_dimension"] = options.embedding_dimension
+    if options.image_embedding_dimension is not None:
+        body["image_embedding_dimension"] = options.image_embedding_dimension
     if options.image_index_enabled is not None:
         body["image_index_enabled"] = options.image_index_enabled
     if options.source_selections is not None:
@@ -14617,6 +14667,10 @@ def _semantic_model_empty_body(
     body: dict[str, Any] = {"name": name}
     if options.description is not None:
         body["description"] = options.description
+    if options.embedding_dimension is not None:
+        body["embedding_dimension"] = options.embedding_dimension
+    if options.image_embedding_dimension is not None:
+        body["image_embedding_dimension"] = options.image_embedding_dimension
     if options.image_index_enabled is not None:
         body["image_index_enabled"] = options.image_index_enabled
     return body
@@ -14864,6 +14918,36 @@ def _semantic_model_segment_path(model_id: str, source_id: str, segment_id: str)
 def _provider_endpoint_path(backend_id: str, endpoint_id: str) -> tuple[str, str]:
     return _path_id(backend_id), _path_id(endpoint_id)
 
+class _MultipartFileBody:
+    def __init__(
+        self,
+        boundary: str,
+        field_name: str,
+        filename: str,
+        file: Any,
+        file_size: int,
+        content_type: str = "application/octet-stream",
+    ) -> None:
+        if not filename:
+            raise Error("ErrFilenameRequired", "filename is required")
+        if not content_type or "\r" in content_type or "\n" in content_type:
+            raise ValueError("invalid multipart file content type")
+        self._prefix = (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="{quote(field_name)}"; filename="{quote(filename)}"\r\n'
+            f"Content-Type: {content_type}\r\n\r\n"
+        ).encode("utf-8")
+        self._suffix = f"\r\n--{boundary}--\r\n".encode("utf-8")
+        self._file = file
+        self.content_length = len(self._prefix) + file_size + len(self._suffix)
+
+    def __iter__(self):
+        yield self._prefix
+        while chunk := self._file.read(64 * 1024):
+            yield chunk
+        yield self._suffix
+
+
 def _multipart_file_body(boundary: str, field_name: str, filename: str, data: bytes, content_type: str = "application/octet-stream") -> bytes:
     return _multipart_body(boundary, {}, [(field_name, filename, data)], file_content_type=content_type)
 
@@ -15004,7 +15088,8 @@ def _open_product_response(request: Any, timeout: float, *, no_redirect: bool = 
     except urllib.error.HTTPError as err:
         if no_redirect and 300 <= err.code < 400:
             return err
-        raise _parse_error(err.code, _read_product_response(err), _request_id(err.headers)) from err
+        # The client must merge response metadata before translating the error.
+        raise
     except (urllib.error.URLError, OSError) as err:
         reason = err.reason if isinstance(err, urllib.error.URLError) else err
         if isinstance(reason, TimeoutError):
@@ -15576,6 +15661,11 @@ def _custom_operator_source_envelope(value: Any) -> CustomOperatorSourceEnvelope
 def _custom_operator_test_envelope(value: Any) -> CustomOperatorTestEnvelope:
     return _product_message(value, CustomOperatorTestEnvelope(), "custom operator test data")
 
+
+def _custom_operator_test_list_envelope(value: Any) -> CustomOperatorTestListEnvelope:
+    return _product_message(value, CustomOperatorTestListEnvelope(), "custom operator test list data")
+
+
 def _workflow_candidate_acceptance(value: Any) -> WorkflowCandidateAcceptance:
     return _product_message(value, WorkflowCandidateAcceptance(), "workflow candidate acceptance data")
 
@@ -15904,9 +15994,7 @@ def _product_message(value: Any, message: Message, label: str) -> Any:
 
 def _dashboard_request_body(request: Any) -> dict[str, Any]:
     body = MessageToDict(request, preserving_proto_field_name=True)
-    if isinstance(request, DataDashboardMutationRequest) and request.sources:
-        body["sources"] = [{"table_id": source.table_id} if source.table_id else {} for source in request.sources]
-    elif isinstance(request, DataDashboardChartOrderRequest):
+    if isinstance(request, DataDashboardChartOrderRequest):
         # The owner requires chart_ids to be an array, including an empty one.
         body["chart_ids"] = list(request.chart_ids)
     return body

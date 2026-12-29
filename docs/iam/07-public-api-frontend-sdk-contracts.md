@@ -36,6 +36,8 @@ owner 必须分别表达操作结果与失败原因，客户端按稳定 code �
 
 ### 1.2 角色继承修改
 
+角色管理页按需查询 `action.role.manage_tag`，同时具备角色查看和角色标签权限时展示标签列、平铺与分组视图、标签管理和逐行配置入口。角色标签不写入 Role 权限策略。
+
 角色管理页需要 `role.read` 才能展示角色列表和继承图。同时具有“配置角色继承”权限（R7，`role.manage_inheritance`）时，用户可以在页面上新增或移除继承关系。新增和移除父角色的 API 均只按当前有效角色在该工作区的 R7 鉴权。
 
 父角色可选同一工作区内已启用的普通角色，包括操作者的当前角色和与操作者无继承关系的角色。选择器排除正在编辑的子角色和已经添加的父角色。详见[修改角色继承关系](08-business-permission-model-catalog.md#修改角色继承关系)。
@@ -50,13 +52,15 @@ Frontend、Go/Python SDK、CLI 与 MCP 展示 owner 提供的安全本地化消�
 
 `POST /newmoi/user/info` 是 App Shell 的当前用户与 IAM context bootstrap。它返回成员展示信息、Explicit Role Candidate、唯一 Effective Role、Role context status 和 snapshot version。
 
+Go 和 Python SDK 的 `CurrentPrincipal()` / `current_principal()` 自动发送 `include_external_identities: true`。此时 `user_info.phone_verified` 表示 UC 返回了已验证的手机号，`user_info.external_identities` 列出当前用户在已启用身份源上的有效绑定，每项仅含 `provider` 和 `provider_subject`。没有有效绑定时返回空数组。邮箱和手机号沿用原字段。未传此选项的旧客户端仍收到原有响应。算子按身份源精确匹配外部标识，缺少所需绑定或读取失败时应拒绝依赖该身份的业务查询。
+
 需要读取本人可选角色（`roles`）或默认角色（`default_role_id`）时，调用 `GET /newmoi/workspaces/{workspace_id}/iam/me/roles`。Go SDK 使用 `client.IAM(workspaceID).CurrentPrincipalRoles(ctx)`，Python SDK 使用 `client.iam(workspace_id).current_principal_roles()`，CLI 使用 `iam current-principal-roles`。浏览器在显示用户管理页的默认角色选择器或进入角色恢复页时发起该请求。
 
 - `X-MOI-Role-ID` 在 Frontend 只能由 principal context store 统一注入，页面不得自行伪造。Go Product SDK 通过 `WithWorkspaceCurrentRoleID(workspaceID, roleID)` 、Python Product SDK 通过 `with_workspace_current_role_id(workspace_id, role_id)` 提供 workspace-scoped Explicit Role Candidate，`moi-cli` 复用该入口；这些入口只接受规范正十进制 `int64` Role ID。Product SDK 在 HTTP request modifier 之后大小写不敏感地清除 `X-Workspace-ID` 与 `X-MOI-Role-ID`，重新绑定请求 workspace，并且只从匹配的 typed mapping 注入候选 Role；没有 typed mapping 时同样清除通用扩展写入的 Role header。候选 Role 仍必须由 Backend/Core 校验 direct binding 与 lifecycle 后才能成为唯一 Effective Role。WebSocket 在 custom headers 之后执行相同的保留字段绑定，不经过 HTTP request modifier。
 - `moi-cli` 只允许通过配置文件中的 workspace→Role mapping 选择 Role：`config set-role` 写入 mapping，`config unset-role` 删除 mapping，启动后的一个 CLI 进程使用不可变快照；不存在全局一次性 Role override。发现任意非法持久化 mapping 时，所有非 `config` 命令在发请求前 fail closed，错误必须列出 workspace、原因、修复命令并明确 `No request was sent.`；`config show/set-role/unset-role` 保持可用以完成修复。
 - Explicit Role SDK 能力覆盖 Go/Python Product SDK 和使用人类 PAT 的 `moi-cli`；Python 的 workspace mapping、规范正十进制 int64 校验、冲突拒绝、HTTP/WebSocket 保留 header 最终绑定与 Go 一致。浏览器 CORS 尚未开放稳定入口。通用 custom-header/request-modifier 只支持非保留 header，不是 Role 选择合同。Core SDK 不承载这项产品 API 能力。
 - 身份响应见 `sdk/proto/product/workspace.proto`。页面使用 `iam_snapshot_version` 隔离权限缓存和在途结果。普通角色的策略、继承或数据权限版本变更后，重新读取身份会取得新版本。诊断标识使用响应头。
-- 首页快捷入口的现有批量权限请求包含 `navigation.catalog`。Catalog、数据导入和工作流展示创建入口时共用 `action.catalog.create` 的按需查询。连接器、数据导入、数据导出和工作流的导航、创建权限以及 `action.workflow.manage_tag` 均由使用它们的页面按需获取。SQL 编辑器、数据看板、知识库和数据分享的权限由各自模块按需获取。计算资源页面按需查询查看和创建权限，首页快捷入口批量查询查看权限，首页数量统计使用 `X-MOI-Response-Permissions: omit` 读取当前角色可见的计算资源，跳过逐行操作权限计算。计算资源页面的每次列表读取（含轮询）都通过 `X-MOI-Response-Permissions: include` 从响应外层 `permissions` 获取本次读取的工作区、生效角色和行权限。列表行只包含业务字段。列表响应通过身份校验后即可按行展示编辑、删除和启停按钮。查看和创建能力查询失败只影响依赖这两项能力的入口。任一响应返回不同的生效角色时，页面提示重新加载身份。编辑中的草稿保留，保存使用该资源最新的编辑权限。角色管理页面按需查询角色与成员绑定操作，对象所有权转移入口共享当前用户及有效角色的 `navigation.roles` 和 `action.role.update` 查询。连接器、导入和导出列表在这项查询失败时保留可读记录，只隐藏转移入口，用户可通过页头刷新重新查询。成员邀请和标签管理也由页面按需查询，成员行的编辑、启停、删除和审计使用同次业务响应外层 `permissions` 中对应工作区的动作。沙箱导航与创建、微调创建、记忆读写仅在独立权限接口提供。工作区首页只为已启用的快捷入口补查对应权限。
+- 首页快捷入口的现有批量权限请求包含 `navigation.catalog`。Catalog、数据导入和工作流展示创建入口时共用 `action.catalog.create` 的按需查询。连接器、数据导入、数据导出和工作流的导航、创建权限以及 `action.workflow.manage_tag` 均由使用它们的页面按需获取。SQL 编辑器、数据看板、知识库和数据分享的权限由各自模块按需获取。计算资源页面按需查询查看和创建权限，首页快捷入口批量查询查看权限，首页数量统计使用 `X-MOI-Response-Permissions: omit` 读取当前角色可见的计算资源，跳过逐行操作权限计算。工作区计算资源列表和详情对默认实例仅返回 ID、工作区 ID、名称、说明、类型、状态、默认标记、创建人及创建时间。请求操作权限时，默认实例的 `allowed_actions` 为空数组。修改、删除、暂停、恢复及重试即使通过动作权限检查也会收到 HTTP 403 和 `ErrReadOnly`。Worker、运行详情和删除预检返回 HTTP 404 和 `ErrNotFound`。平台管理接口保持原行为。计算资源页面的每次列表读取（含轮询）都通过 `X-MOI-Response-Permissions: include` 从响应外层 `permissions` 获取本次读取的工作区、生效角色和行权限。列表行只包含业务字段。列表响应通过身份校验后即可按行展示编辑、删除和启停按钮。查看和创建能力查询失败只影响依赖这两项能力的入口。任一响应返回不同的生效角色时，页面提示重新加载身份。编辑中的草稿保留，保存使用该资源最新的编辑权限。角色管理页面按需查询角色与成员绑定操作，对象所有权转移入口共享当前用户及有效角色的 `navigation.roles` 和 `action.role.update` 查询。连接器、导入和导出列表在这项查询失败时保留可读记录，只隐藏转移入口，用户可通过页头刷新重新查询。成员邀请和标签管理也由页面按需查询，成员行的编辑、启停、删除和审计使用同次业务响应外层 `permissions` 中对应工作区的动作。沙箱导航与创建、微调创建、记忆读写仅在独立权限接口提供。工作区首页只为已启用的快捷入口补查对应权限。
 
 连接器、导入任务、导出任务和用户管理仅在 `X-MOI-Response-Permissions: include` 时投影外层展示权限；`omit` 或无请求头只返回业务数据，读取与写入仍独立鉴权。这四模块的业务 `allowed_actions` 及对应六个 protobuf 字段移除，更新后的 SDK 与服务配套使用，不保留旧 SDK 字段访问或新旧版本混用支持。其他模块的业务权限字段与投影合同不受此次清理影响。
 
@@ -100,7 +104,7 @@ Schema 是部署级元数据，不包含用户、Role 或工作区授权结果�
 
 Frontend 在同一应用 QueryClient 中跨工作区、Role 共用 Schema，30 分钟内复用，过期后下次查询重新加载；没有定时刷新。未使用的缓存 30 分钟后回收，页面重载或应用清空 QueryClient 后重新获取。切换工作区只保留这一全局元数据查询，其余权限及资源缓存仍清除。缓存不持久化、不在不同应用实例或后端环境间共享，也不参与服务端 allow/deny。
 
-共享入口 `permissionSchemaQuery` 使用不含 workspace/Role 的 `['iam', 'schema']` key；真实请求仍使用当前调用者的 workspace 路径和认证上下文。同一 QueryClient 的并发查询合并为一次请求，`staleTime` 与 `gcTime` 都为 30 分钟。缓存只保存成功的原始 wire response，各 observer 在 `select` 中校验自己的读写合同，包括缓存命中时；只读页面可接受的响应不必然满足编辑器保存所需的完整字段。预览转换只修改 observer 的独立投影，不能改写共享响应，HTTP 错误 envelope 也不能作为成功数据缓存。实现入口：[共享 Schema query](../../moi-frontend/modules/moi-permission/src/permission-schema-query.ts)、[Core Schema service](../../moi-core/catalog/pkg/iamcore/permission_schema.go)。
+共享入口 `permissionSchemaQuery` 使用不含 workspace/Role 的 `['iam', 'schema']` key；真实请求仍使用当前调用者的 workspace 路径和认证上下文。同一 QueryClient 的并发查询合并为一次请求，`staleTime` 与 `gcTime` 都为 30 分钟。缓存只保存成功的原始 wire response，各 observer 在 `select` 中校验自己的读写合同，包括缓存命中时；只读页面可接受的响应不必然满足编辑器保存所需的完整字段。预览转换只修改 observer 的独立投影，不能改写共享响应，HTTP 错误 envelope 也不能作为成功数据缓存。实现入口：[共享 Schema query](../../moi-frontend/modules/moi-permission/src/permission-schema-query.ts)、[Schema 提供方](../../moi/pkg/components/authorization/permission_schema.go)。
 
 `GET /newmoi/workspaces/{workspace_id}/iam/roles` 返回 canonical RoleSummary 列表。系统 Role 的 `role_name` 与稳定的 `system_role_name` 使用同一个英文名称（例如 `admin`），切换界面语言时都不变化；只有 `description` 按当前 locale 投影。Frontend/SDK 使用 `system_role_name` 判断系统角色语义，不能用描述文案或本地翻译反向推断授权事实。
 
@@ -112,11 +116,57 @@ Permission Schema 的 `schema_version` 是当前 Registry 快照指纹；Permiss
 
 并发覆盖保护继续使用 lifecycle、`policy_version` 和 data-privilege 各自的 CAS；权限校验、数据完整性和同 request ID 不同操作内容的冲突检查继续保留。确实改变权限语义的升级由内部发布流程处理受影响数据，不能把系统 Schema 演进转化为要求用户重新保存、反复重试或找管理员修复。真实并发修改时，编辑器保留草稿并重新读取角色状态，不能绕过 CAS 覆盖他人的修改。
 
+### 角色配置限制
+
+在 `//moi:action` 上声明 `attribute.role_configurable=false` 后，Permission Schema 中的 `attributes.role_configurable` 为字符串 `"false"`。该标记独立于 `grantable`，只限制新增授权，未声明时沿用原规则。[业务目录](08-business-permission-model-catalog.md#角色配置开放范围)规定各模块的展示方式。
+
+- 默认选项、管理员模板和角色复制只带入可编辑项。编辑器合并范围或清空草稿后，提交前从目标角色与提交版本一致的 `direct_grants` 补回只读项。即使「全部」已覆盖「指定」，两条授权也须分别保留。发生冲突后以刷新后的目标角色为准，避免恢复已撤销的权限。
+- 创建时所有授权都算新增。角色编辑和策略替换按完整授权条目比较差异，对象授权只检查实际新增的记录。转授权同时检查授权操作和目标操作。预校验和保存使用相同规则。
+- 任一新增项受限时，服务端拒绝整次请求，返回 HTTP 422 和 `data.cause_code=role_action_not_configurable`。创建角色用 `ErrParamInvalid`，编辑角色用 `ErrIAMRoleUpdateInvalid`，策略校验与保存用 `ErrIAMPolicyInvalid`，对象授权校验与保存用 `ErrIAMObjectGrantInvalid`。
+
 ### 3.1 Role 创建
 
-连接器的四项对象权限共用平铺多选。选择器通过 IAM resources 的 list 搜索和分页，按已选 ID 勾选当前加载的候选项。请求传 `resource_type=connector` 和 `purpose=application_policy`。新建角色时传 `action_id=role.create`，编辑时传 `action_id=role.update`。Core 验证操作者在当前工作区的对应角色管理权限后，返回有效连接器的 ID 和显示名称。候选列表不要求操作者拥有目标连接器的业务权限。前端保留跨页选择，编辑时不查询已选对象是否存在。保存时由服务端校验 ID 格式、过滤已确认不存在的目标。存在性查询失败时保留提交项。完整替换与单对象重放的行为见[新增授权与撤销授权](01-product-authorization-model.md#52-新增授权与撤销授权)。
+角色授权的 `GET /newmoi/workspaces/{workspace_id}/iam/permissions/resources` 支持重复传入 `resource_id`，例如 `resource_id=17&resource_id=29`。该筛选仅用于下述九类平铺对象的 `application_policy` 查询，沿用 `role.create` 或 `role.update` 的工作区鉴权。每次最多传 100 个互不重复的非空 ID。服务端在业务可见范围内取 ID 与名称搜索条件的交集，再按原有顺序和 `limit`、`cursor` 分页。未传 ID 时维持原查询行为。缺少对应角色管理权限时返回空页。未返回的 ID 不能作为客户端移除已选授权的依据。
 
-格式错误的连接器 ID 返回 HTTP 422，沿用各接口的错误码。创建角色为 `ErrParamInvalid`，编辑角色为 `ErrIAMRoleUpdateInvalid`，完整策略校验和保存为 `ErrIAMPolicyInvalid`，单对象授权校验和保存为 `ErrIAMObjectGrantInvalid`。响应的 `details.invalid_items` 均按原请求字段路径返回错误项，例如 `{"statements[0].resource_id":"01","statements[2].resource_id":"bad-id"}`。单对象请求使用 `resource_id`。本地化的 `msg` 列出这些 ID，角色编辑器显示该提示并保留草稿，用户可以修正后再次保存。
+连接器、载入任务、导出任务、工作流、工作簿、数据看板、计算资源、知识库和智能体的「指定」权限共用对象选择器。候选与名称查询均使用对应的 `resource_type`、`purpose=application_policy`，新建角色时传 `action_id=role.create`，编辑时传 `action_id=role.update`。Core 验证操作者在当前工作区的对应角色管理权限后，返回业务上有效的对象 ID 和显示名称。
+
+连接器、导出任务、工作簿、数据看板、计算资源、知识库和智能体的「全部对象」与「已选对象」均只按名称做不区分大小写的子串匹配。搜索词去掉首尾空白，`_`、`%` 和 `!` 按普通字符匹配。
+
+「全部对象」通过列表接口按名称搜索和分页，按 ID 保留跨页选择。「已选对象」优先使用已经取得的名称，再用 `resource_id` 批量查询缺失的名称。未返回名称时，清空搜索即可按 ID 查看和移除该选中项。名称查询的结果不决定授权是否有效。保存时由服务端校验 ID 格式、过滤已确认不存在的目标。存在性查询失败时保留提交项。完整替换与单对象重放的行为见[新增授权与撤销授权](01-product-authorization-model.md#52-新增授权与撤销授权)。
+
+智能体查看权限 AG4 使用 `resource_type=agent`。「指定」只支持当前工作区租户表中处于 `active` 状态的自建智能体。候选按名称搜索，按 `agent_id` 回显，仅返回 ID 和显示名称。保存时按同一范围校验目标。`*` 是 IAM 保留值。候选查询在计数和分页前排除该 ID，按 ID 回显和保存指定授权时均拒绝该值。角色管理权限可用于选择授权目标，查看智能体详情和使用智能体仍分别校验 `agent.read` 和 `agent.use`。
+
+计算资源使用 `resource_type=compute_resource`，`action_id` 为 `role.create` 或 `role.update`。搜索、分页和按 ID 回显均只返回本工作区已完成登记且未删除的自建实例的 `resource_id` 和 `display_name`。默认实例对所有有效成员可见、可用，所有动作的候选均在分页前排除默认实例。角色编辑器暂不开放 CR5 使用、CR6 操作的指定入口。保存时服务端独立校验目标。
+
+载入任务使用 `resource_type=data_task`。选择器在名称下展示任务 ID，方便区分同名任务。候选查询在服务端分批检查任务的业务可见性，找到当前页和下一条有效任务后停止读取。客户端沿用响应的 `next_cursor`。界面名称和范围见[业务权限目录第 6.1 节](08-business-permission-model-catalog.md#61-data-task)。
+
+工作流的查看、运行、更新和删除复用相同平铺多选，按 action 分别保存 ID。参考已有角色或使用 admin 模板创建新角色时，创建请求省略目录中隐藏的 `workflow.manage`。角色编辑器传 `resource_type=workflow`、`purpose=application_policy` 和对应的 `role.create` 或 `role.update`。系统库候选查询只返回当前 workspace 的有效业务工作流，包括手动创建的动态服务工作流，按名称搜索和分页。工作流业务选择器继续使用对应业务 action 过滤。角色编辑器保留跨页选中的 ID，打开时直接按已保存的 ID 勾选已加载项。
+
+知识库使用 `resource_type=semantic_model`。KB1 在工作区授权，KB2 至 KB5 各自保存所选知识库。候选和按 ID 查询只返回 `resource_id`、`display_name`，ID 使用正整数的十进制字符串。角色编辑器查询候选无需额外取得 KB4，知识库业务列表、搜索和标签统计仍按 KB4 过滤。
+
+导出任务使用 `resource_type=export_task`。删除、重试和查看按 action 分别保存所选任务。候选项只包含 `resource_id` 和 `display_name`，选择器在名称下展示任务 ID，方便区分同名任务。界面名称和范围见[业务权限目录第 6.2 节](08-business-permission-model-catalog.md#62-export-task)。
+
+数据看板使用 `resource_type=data_dashboard`。删除、修改、查看和使用按 action 分别保存所选看板。发布与使用共用同一范围。候选项只包含当前工作区 active 看板的 `resource_id` 和 `display_name`，选择器在名称下展示看板 ID，方便区分同名看板。角色管理员可为目标角色选择自己未持有权限的看板。界面编号和授权范围见[业务权限目录第 7.5 节](08-business-permission-model-catalog.md#75-data-dashboard)。
+
+权限目录和角色授权视图统一展示 `data_dashboard.use`。已保存的 `data_dashboard.publish` 和旧客户端提交的同名授权按原看板范围并入 `data_dashboard.use`，重复授权去重。读取不改写存量策略，保存时写入规范名称。
+
+单对象授权的预检与保存使用相同规则。同一看板的 `use`、`publish` 只计算一次增减，顺序不影响结果。授予任一项即授予 DD5。没有授予操作时，撤销 `use` 才会移除直接授权，单独撤销 `publish` 成功且不改变 DD5。重试沿用原始请求内容，调换两项顺序仍命中同一回执。
+
+看板详情通过逐对象 `allowed_actions` 返回 `data_dashboard.use`。前端据此请求发布配置并展示手动刷新、下载、发布和更新发布凭据入口。仅查看时使用详情的 `published` 展示状态。手动刷新成功提交后返回各图表的工作流执行 ID，前端据此跟踪刷新状态。当前结果的 `execution_id` 对应刷新任务的状态，`result.query_id` 标识所展示快照的生成任务。并发刷新时两者可能不同。
+
+刷新成功后保存共享快照。工作区内，DD4 可查看最新快照，DD5 可按 `at` 查看历史快照并下载当前或指定时间的快照。后续刷新进行中或失败时，仍可下载最近一次有效快照。没有有效快照时，当前下载在刷新进行中返回 HTTP 409，刷新失败后返回 HTTP 404。读取快照不要求访问者具备源表权限，不重新执行 SQL。当执行记录已删除且仍有有效快照时，当前结果返回 `completed` 和该快照的执行 ID。执行记录和有效快照都不存在时返回 `never`。
+
+读取发布配置、发布预检、写入及更换 Key 都要求发布者拥有 `data_dashboard.use`。公开链接逐次验证绑定 API Key 的 `data_dashboard.read`，历史快照另需 `data_dashboard.use`。Key 无需源表查询权限。
+
+工作簿使用 `resource_type=workbook`。查看、更新和删除按 action 分别保存所选工作簿。角色管理员可授予自己未持有的工作簿权限。候选项仅包含当前工作区工作簿的 `resource_id` 和 `display_name`，选择器在名称下显示 ID 以区分同名工作簿。界面编号和授权范围见[业务权限目录第 7.4 节](08-business-permission-model-catalog.md#74-workbook-与-sql-editor)。
+
+连接器、工作流、导入任务、导出任务、工作簿、数据看板、计算资源、知识库及 DS4 指定查看的发布项 ID 格式错误时，返回 HTTP 422，沿用各接口的错误码。创建角色为 `ErrParamInvalid`，编辑角色为 `ErrIAMRoleUpdateInvalid`，完整策略校验和保存为 `ErrIAMPolicyInvalid`，单对象授权校验和保存为 `ErrIAMObjectGrantInvalid`。响应的 `details.invalid_items` 均按原请求字段路径返回错误项，例如 `{"statements[0].resource_id":"01","statements[2].resource_id":"bad task id"}`。单对象请求使用 `resource_id`。本地化的 `msg` 列出这些 ID，角色编辑器显示该提示并保留草稿，原已发布策略继续生效。
+
+工作簿、DS4 发布项和计算资源 CR2、CR3 的 ID 格式校验适用于新增或变更的授权。已保存的旧条目可在同一角色下原样提交或撤销。原样提交的计算资源条目仍参与保存时的批量清理。单对象撤销历史异常 ID 时，只有与该角色已保存的动作、对象和范围完全匹配的条目才能撤销。单对象请求重新提交默认实例的指定授权时，已存在的对应条目计入 `removed_count`，未提交的动作保持不变。历史异常授权的读取规则见[数据发布](08-business-permission-model-catalog.md#81-data-publish)。
+
+新增 DS4 指定授权时，IAM 按当前来源工作区校验发布项。确认发布项不存在或不属于该工作区时，返回 HTTP 422 和上述接口对应的错误码，`data.cause_code` 为 `publication_not_found`。前端展示本地化 `msg`，提示用户刷新发布列表后重新选择。单对象授权在发布项删除后重试，若重新校验时目标已不存在，也返回此提示，不恢复已清理的授权。查询故障不按发布项不存在处理。
+
+角色创建在通过当前 `role.create` 校验后，按 `request_id` 和原载荷匹配成功回执，先于新 ID 规则返回原结果。同一 `request_id` 携带不同载荷返回 HTTP 409。更新的目标角色不存在时返回 HTTP 404 和 `ErrIAMResourceNotFound`。
 
 数据库权限树的目录导航复用 `GET /newmoi/workspaces/{workspace_id}/iam/permissions/resources`，固定传入 `resource_type=catalog`、`purpose=database_tree_catalogs`。编辑传入 `action_id=role.update`，创建传入 `action_id=role.create`；两个入口分别由 Core 校验当前 Verified Effective Role 的对应 workspace action，不能通过请求参数替代授权。该 purpose 的其它资源/action 组合，以及 BatchDescribe 请求均返回 `400 ErrIAMResourcePickerInvalid`。有效 Role 缺少对应的创建或编辑权限时，目录导航返回 `200` 空页。可见目录只返回身份和展示元数据，按 `limit`、`cursor` 分页，不查询后代、不授予 Catalog/Database 查看或使用权限；目录项固定 `selectable=false`、`disabled_reason=CATALOG_NAVIGATION_ONLY`。展开后的数据库列表仍使用原数据库 action 的 IAM picker 和 `parent_id` 过滤，目录 ID 不作为数据库权限提交。
 
@@ -124,7 +174,7 @@ Permission Schema 的 `schema_version` 是当前 Registry 快照指纹；Permiss
 
 - 展开目录时，`parent_id` 传目录 ID。表使用 `purpose=table_tree_databases`，数据卷使用 `purpose=volume_tree_databases`，自定义算子使用 `purpose=custom_operator_tree_databases`。服务端按当前操作过滤可见对象，再对其所属数据库去重、分页。数据库项仅用于导航，返回 `selectable=false` 和 `disabled_reason=DATABASE_NAVIGATION_ONLY`。目录没有可见对象或已被删除时，返回 `200`、空的 `items` 和空的 `next_cursor`，前端在该目录下展示空态。
 - 展开数据库时，`parent_id` 传数据库 ID。应用权限使用 `purpose=application_policy`，表的数据权限使用 `purpose=data_privilege`。每页返回当前操作可见的表、根数据卷或算子。数据卷中的文件夹和文件沿用根数据卷的授权。
-- 自定义算子的更新、删除、测试运行和使用支持按对象授权。仅绑定数据库的算子归入该数据库所属的目录。无法归入现存数据库的算子从「未归入数据库的算子」分组展开，使用 `purpose=custom_operator_unassigned`，省略 `parent_id` 和 `q`。此分组独立于目录加载，目录请求失败时仍可展开、选择和确认。分组按操作过滤、分页，叶项的 `path` 仅含算子 ID。
+- 自定义算子的查看、更新、删除、测试运行和使用支持按对象授权。仅绑定数据库的算子归入该数据库所属的目录。无法归入现存数据库的算子从「未归入数据库的算子」分组展开，使用 `purpose=custom_operator_unassigned`，省略 `parent_id` 和 `q`。此分组独立于目录加载，目录请求失败时仍可展开、选择和确认。分组按操作过滤、分页，叶项的 `path` 仅含算子 ID。
 
 跨目录名称搜索使用 list，已选对象回显使用 batchDescribe。归入数据库的对象均返回所属目录名 `catalog_name` 和数据库名 `database_name`。自定义算子返回标识 `operator_identifier` 和版本 `operator_version`。浏览、搜索结果及已选项均展示这两项，以区分同名算子。视图、外表通过 `relation_type` 标识，订阅表通过 `is_subscription=true` 标识。勾选遵循对象的 `selectable` 和 `disabled_reason`，保存时提交所选对象的 ID。
 
@@ -175,13 +225,11 @@ Role 创建使用 `POST /newmoi/workspaces/{workspace_id}/iam/roles`。请求一
 
 Role 编辑使用 `PATCH /newmoi/workspaces/{workspace_id}/iam/roles/{role_id}`，沿用 Role 写入响应和公开错误模型；同事务编辑直接提交，跨 MatrixOne 副作用时由唯一持久化 Saga 向前收尾。请求一次性携带完整 `name`、`description`、`schema_version`、`statements`、`data_privilege_mutations`、`expected_lifecycle_version`、`expected_policy_version` 和 `expected_data_privilege_version`。`request_id` 可省略，由后端为本次保存生成并在成功响应中返回。成功响应同时返回 `session_invalidation_status`；`ready` 表示产品事务已提交，该字段单独说明权限对既有 MatrixOne session 的可见性。Backend 要求调用者具备 `role.update`；Frontend 的统一编辑器保存时只发这一个 PATCH，不串行调用元数据、Application Policy 或 Data Privilege mutation。CAS 冲突刷新 server baseline 时保留用户尚未提交的元数据、Policy 和 Data Privilege 草稿，由用户确认后再次提交当前草稿。保存期间禁用提交按钮，失败后保留输入；前端不生成业务请求编号、不缓存或重放旧请求。
 
-名称、备注和 Application Policy 在一个本地事务内保存。需要执行本次数据权限 DCL 或同步本次策略变更派生的 account `CREATE DATABASE` 时，使用一个聚合 Saga；先校验三个版本并占用 Role，再执行当前请求的 mutation、确认 MO，最后原子提交全部 MOI 事实、审计和成功回执。编辑期间的 `pending` 只作为内部事实，不进入 Role 列表。执行仍在进行或终态未确认时保留并发保护；确认失败终态后释放占用，保留失败记录并允许新保存，不恢复编辑前权限。详见[存储合同 §4.3](04-storage-lifecycle-audit.md#43-role-创建与编辑)。
-
-后端生成的 `request_id` 关联本次保存，每次省略编号的调用都是新请求；三个 expected version 继续防止过期草稿覆盖新设置。显式提供同一 `request_id` 和 payload 时，已有成功回执返回原结果，即使之后角色又被编辑；改变 payload 返回幂等冲突。跨事务请求尚未完成时，同请求调用返回结果未知，不恢复旧操作；恢复由共享 Saga 入口在原执行锁和剩余预算内读回 MO、补做未完成的 MOI 提交。活跃执行者不可抢占，已失败操作不重新执行。业务已提交但 Saga 未完成时，普通调用返回成功回执，共享入口只补 Saga 记账。普通新请求的旧版本仍稳定返回 `409`。
+每次省略 `request_id` 都视为新保存。显式提供同一编号和载荷时，已成功的请求返回原回执，即使角色之后又被修改。改变载荷返回幂等冲突。原操作尚未完成时，同请求返回结果未知。新请求版本过期时返回 `409`。
 
 角色编辑遇到无响应、损坏响应、临时错误或 `ErrIAMRoleWriteResultUnknown` 时保留可编辑草稿，下一次点击提交当前输入；这不承诺原操作已经结束。收到 `ErrIAMRoleWriteFailed` 时展示已停止的事实，刷新 Schema、角色及权限版本，保留可编辑草稿和保存入口；明确版本冲突或已恢复原状时同样刷新，刷新失败不得继续发送旧版本。每次新保存都由后端检查当前授权、执行状态和 CAS；旧失败请求不会重新执行，客户端不自动修复或重放原操作。
 
-旧编辑因进程中断而未完成时，由共享恢复入口接管过期租约并只读回收尾，普通保存不接管。执行尚未停止时新保存返回冲突；确认失败后，只释放旧执行占用并允许按当前版本保存，不合并旧 intent 或替旧操作修复权限。恢复已推进版本时，新草稿仍按原预期版本返回 CAS 冲突，刷新后再次保存。原请求的确定性失败分类保持一致；旧操作的失败记录留待 owner 管理员处理。
+涉及 MatrixOne DCL 的编辑中断后，由[角色编辑恢复流程](04-storage-lifecycle-audit.md#43-role-创建与编辑)处理。执行中的 `pending` 不出现在角色列表中。新保存不能接管或回滚旧操作。
 
 独立的 Application Policy 与 Data Privilege validate/apply API 继续作为其它产品流程的 owner API；Role 统一编辑器不再调用它们，因此不存在 `partialSaveFailed` 产品状态。
 
@@ -240,7 +288,7 @@ Role policy 使用：
 
 这两个接口只接受普通 Role 作为可写策略目标。合法策略请求通过 workspace 身份与 Effective Role 校验后，受保护的 `admin`/`superadmin` 目标在策略变更证明之前返回 `409 ErrIAMPolicyConflict`，空策略和 validate 请求同样拒绝；不写入系统 Role 的策略、版本、DCL 投影或成功回执。操作普通目标 Role 时，当前 Verified Effective Role 必须为 `admin` 或 `superadmin`，或具备 workspace `role.create` 或 `role.update`。缺少这类管理权限时，validate、apply 和同请求重放均返回 `403 ErrIAMPolicyDenied`。对象 Ownership 用于下述单对象授权。
 
-编辑已有 Role 时，Frontend 和 Core 都会从输入及历史策略中删除已确认废弃的 `model_runtime.invoke`；apply 使用过滤后的 canonical policy 重建 Grant Index，因此该历史权限不会阻断保存，并会随下一次成功编辑自然清理。历史策略还按当前 Registry 排除未注册 action 和不支持的旧 scope。成功保存以当前合法配置完整替换旧 document 与 Grant Index，失败恢复原始历史快照。新输入中的未知 action、resource/action 不匹配或结构错误仍由当前 Registry 严格拒绝，Registry 故障也保持 fail closed。
+编辑已有 Role 时，Frontend 和 Core 都会从输入及历史策略中删除已确认废弃的 `model_runtime.invoke`；apply 使用过滤后的 canonical policy 重建 Grant Index，因此该历史权限不会阻断保存，并会随下一次成功编辑自然清理。历史策略还按当前 Registry 排除未注册 action 和不支持的旧 scope。只有成功保存才会以当前合法配置替换旧 document 与 Grant Index。新输入中的未知 action、resource/action 不匹配或结构错误仍由当前 Registry 严格拒绝，Registry 故障也保持 fail closed。
 
 对象授权使用：
 

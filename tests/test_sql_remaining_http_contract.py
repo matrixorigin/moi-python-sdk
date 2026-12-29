@@ -121,8 +121,7 @@ class SQLRemainingHTTPContractTest(unittest.TestCase):
             return sql.kill_query(values["query_id"])
         if command == "workspace-table-columns":
             request = sdk.WorkspaceTableColumnsRequest(
-                database_id=case["sdk_request"]["database_id"],
-                table_id=case["sdk_request"]["table_id"],
+                db_name=case["sdk_request"]["db_name"],
                 table_name=case["sdk_request"]["table_name"],
             )
             return catalog.workspace_table_columns(request)

@@ -82,6 +82,61 @@ class WorkflowVersionHTTPContractTest(unittest.TestCase):
         self.enterContext(loopback_proxy_environment())
         self._run_fixture("workflow_resources_http_contract.json")
 
+    def test_custom_operator_test_run_history_http_contract(self):
+        self.enterContext(loopback_proxy_environment())
+        scenarios = [
+            {
+                "operation": "list-custom-operator-test-runs",
+                "method": "GET",
+                "path": "/newmoi/workflow/v2/custom-operators/7/test-runs",
+                "query": {"version": ["v1"], "limit": ["20"]},
+                "input": {"operator_id": "7"},
+                "request": None,
+                "status": 200,
+                "response": {
+                    "code": "OK",
+                    "msg": "ok",
+                    "data": {
+                        "test_runs": [
+                            {
+                                "operator_id": 7,
+                                "execution_id": "exec-1",
+                                "version": "v1",
+                                "started_at": "2026-11-17T08:00:00Z",
+                                "status": "completed",
+                            }
+                        ],
+                        "total": 1,
+                    },
+                },
+            },
+            {
+                "operation": "get-custom-operator-test-run",
+                "method": "GET",
+                "path": "/newmoi/workflow/v2/custom-operators/7/test-runs/exec-1",
+                "input": {"operator_id": "7", "execution_id": "exec-1"},
+                "request": None,
+                "status": 200,
+                "response": {
+                    "code": "OK",
+                    "msg": "ok",
+                    "data": {
+                        "test_run": {
+                            "operator_id": 7,
+                            "execution_id": "exec-1",
+                            "version": "v1",
+                            "started_at": "2026-11-17T08:00:00Z",
+                            "status": "failed",
+                            "case_error": "expected failure",
+                        }
+                    },
+                },
+            },
+        ]
+        for scenario in scenarios:
+            with self.subTest(scenario=scenario["operation"]):
+                self._run_scenario(scenario)
+
     def test_execution_http_contracts(self):
         self.enterContext(loopback_proxy_environment())
         self._run_fixture("workflow_executions_http_contract.json")
@@ -287,6 +342,14 @@ class WorkflowVersionHTTPContractTest(unittest.TestCase):
                     values["wait_timeout_seconds"] = request["wait_timeout_seconds"]
                 result = service.test_custom_operator(
                     input_value["operator_id"], sdk.CustomOperatorTestInput(**values)
+                )
+            elif operation == "list-custom-operator-test-runs":
+                result = client.workspace("workspace-1").custom_operator(input_value["operator_id"]).test_runs(*query)
+            elif operation == "get-custom-operator-test-run":
+                result = (
+                    client.workspace("workspace-1")
+                    .custom_operator(input_value["operator_id"])
+                    .test_run(input_value["execution_id"])
                 )
             elif operation == "invoke-workflow-dynamic-service":
                 request = input_value["request"]

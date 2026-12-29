@@ -53,6 +53,7 @@
   {
     "name": "workspace delete accepts an empty acknowledgement",
     "operation": "delete",
+    "workspace_header": "workspace-1",
     "method": "DELETE",
     "path": "/newmoi/workspaces/workspace-1",
     "input": {"workspace_id": "workspace-1"},
@@ -83,6 +84,7 @@
   {
     "name": "workspace update forwards the new name",
     "operation": "update",
+    "workspace_header": "workspace-1",
     "method": "PATCH",
     "path": "/newmoi/workspaces/workspace-1",
     "input": {"workspace_id": "workspace-1", "name": "Renamed"},

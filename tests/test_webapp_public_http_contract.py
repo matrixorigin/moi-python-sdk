@@ -3,15 +3,48 @@ import json
 from pathlib import Path
 import threading
 import unittest
-from unittest.mock import patch
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest.mock import patch
 
 import moi_product_sdk as sdk
 from loopback_http import loopback_proxy_environment
+from moi_product_sdk.routes import route_mappings
 
 
 class WebappPublicHTTPContractTest(unittest.TestCase):
+    def test_webapp_route_mappings(self):
+        routes = [r for r in route_mappings() if r["sdk_method"].startswith("Client.webapp().")]
+        self.assertEqual(routes, [{
+            "language": "python", "sdk_method": "Client.webapp().current",
+            "method": "GET", "path": "/newmoi/workspaces/:id/publications/current", "kind": "read",
+        }])
+
+    def test_invalid_publication_locator_never_connects(self):
+        service = sdk.Client("http://127.0.0.1/newmoi", sdk.with_unauthenticated()).webapp()
+        link_id = "Abcdefghijklmnopqrst_-"
+        with patch("socket.create_connection", side_effect=AssertionError("unexpected connection")):
+            for invalid in ("", "../workspace", "w" * 65, "ws\n", None):
+                with self.subTest(workspace=invalid):
+                    with self.assertRaises(sdk.Error) as failure:
+                        service.current(invalid, link_id)
+                    self.assertEqual(failure.exception.code, sdk.ErrWorkspaceRequired.code)
+            for invalid in ("", link_id[:-1], link_id + "a", "!" * 22, link_id + "\n", None):
+                with self.subTest(link=invalid):
+                    with self.assertRaises(sdk.Error) as failure:
+                        service.current("workspace-1", invalid)
+                    self.assertEqual(failure.exception.code, sdk.ErrIDRequired.code)
+
+    def test_publication_redirect_is_not_followed(self):
+        self.enterContext(loopback_proxy_environment())
+        self._run_scenario({
+            "name": "redirect", "method": "GET", "operation": "current",
+            "path": "/newmoi/workspaces/ws/publications/current",
+            "input": {"workspace_id": "ws", "link_id": "Abcdefghijklmnopqrst_-"},
+            "status": 302, "response_headers": {"Location": "/elsewhere"},
+            "response": {},
+        })
+
     def test_shared_http_contracts(self):
         self.enterContext(loopback_proxy_environment())
         cases = json.loads((Path(__file__).resolve().parents[1] / "testdata/webapp_public_http_contract.json").read_text())
@@ -33,15 +66,18 @@ class WebappPublicHTTPContractTest(unittest.TestCase):
                     method=self.command,
                     path=parsed.path,
                     query=urllib.parse.parse_qs(parsed.query, keep_blank_values=True),
-                    body=json.loads(raw) if raw else None,
+                    body=raw,
                     content_type=self.headers.get("Content-Type"),
                     accept=self.headers.get("Accept"),
-                    workspace=self.headers.get("X-Workspace-ID"),
+                    workspace=self.headers.get_all("X-Workspace-ID"),
                     role=self.headers.get("X-MOI-Role-ID"),
                     api_key=self.headers.get("X-API-Key"),
                     authorization=self.headers.get("Authorization"),
                     cookie=self.headers.get("Cookie"),
                     runtime=self.headers.get("X-MOI-Runtime-Authorization"),
+                    legacy_link=self.headers.get("X-Webapp-Link"),
+                    legacy_session=self.headers.get("X-Webapp-Session"),
+                    publication=self.headers.get_all("X-MOI-Publication"),
                     probe=self.headers.get("X-Webapp-Probe"),
                 )
                 if scenario.get("response_base64"):
@@ -74,89 +110,49 @@ class WebappPublicHTTPContractTest(unittest.TestCase):
             sdk.with_session_cookie("private-cookie"),
             sdk.with_runtime_authorization("private-runtime-grant"),
             sdk.with_workspace_current_role_id("workspace-1", "7"),
+            sdk.with_custom_header("X-Workspace-ID", "other-workspace"),
+            sdk.with_custom_header("X-MOI-Role-ID", "8"),
+            sdk.with_custom_header("X-MOI-Publication", "spoofed"),
+            sdk.with_custom_header("x-webapp-LINK", "old-link"),
+            sdk.with_custom_header("X-Webapp-Session", "old-session"),
+            sdk.with_custom_header("Cookie", "private-cookie"),
+            sdk.with_custom_header("Authorization", "Bearer private-token"),
+            sdk.with_custom_header("X-API-Key", "private-key"),
             sdk.with_custom_header("X-Webapp-Probe", "preserved"),
         )
         service = client.webapp()
-        body = scenario["input"].get("body")
-        opts = tuple(
-            sdk.with_query_values(key, *values)
-            for key, values in sorted(scenario.get("query", {}).items())
-        )
-        operation = scenario["operation"]
+        locator = scenario["input"]
+        self.assertEqual(scenario["operation"], "current")
         try:
-            if operation == "resolve":
-                result = service.resolve(body)
-            elif operation == "create-session":
-                result = service.create_session(body)
-            elif operation == "refresh-session":
-                result = service.refresh_session(body)
-            elif operation == "create-conversation":
-                result = service.create_conversation(body, *opts)
-            elif operation == "list-conversations":
-                result = service.list_conversations(*opts)
-            elif operation == "rename-conversation":
-                result = service.rename_conversation("conversation/1", body, *opts)
-            elif operation == "delete-conversation":
-                result = service.delete_conversation("conversation/1", *opts)
-            elif operation == "list-messages":
-                result = service.list_messages("conversation/1", *opts)
-            elif operation == "list-task-events":
-                result = service.list_task_events("conversation/1", "task/1", *opts)
-            elif operation == "submit-feedback":
-                result = service.submit_feedback(body, *opts)
-            elif operation == "call-mcp-app":
-                result = service.call_mcp_app(body, *opts)
-            elif operation == "read-mcp-app-resource":
-                result = service.read_mcp_app_resource(body, *opts)
-            elif operation == "a2a-stream":
-                stream = service.a2a_stream(body, *opts)
-                try:
-                    result = stream.read()
-                finally:
-                    stream.close()
-            else:
-                self.fail(f"unknown operation {operation}")
+            result = service.current(locator["workspace_id"], locator["link_id"])
         except sdk.Error as error:
             self.assertTrue(self._expects_error(scenario), error)
-            if scenario["name"] == "malformed-envelope":
+            if scenario["name"] in ("malformed-envelope", "redirect"):
                 self.assertEqual(error.code, "ErrResponseInvalid")
             else:
                 self.assertEqual(error.code, str(scenario["response"]["code"]))
-                self.assertEqual(error.message, scenario["response"]["message"])
+                self.assertEqual(error.message, scenario["response"].get("msg") or scenario["response"]["message"])
             self.assertEqual(error.status, scenario["status"])
             self.assertEqual(error.request_id, scenario.get("response_headers", {}).get("X-Request-ID", ""))
         else:
             self.assertFalse(self._expects_error(scenario))
-            if operation == "a2a-stream":
-                self.assertEqual(result, base64.b64decode(scenario["response_base64"]))
-            else:
-                self.assertEqual(result, scenario["response"]["data"])
+            self.assertEqual(result, scenario["response"]["data"])
 
         self.assertEqual(observed["method"], scenario["method"])
         self.assertEqual(observed["path"], scenario["path"])
         self.assertEqual(observed["query"], scenario.get("query", {}))
-        self.assertEqual(observed["body"], scenario["request"])
-        for key in ("workspace", "role", "api_key", "authorization", "cookie", "runtime"):
+        self.assertEqual(observed["body"], b"")
+        self.assertEqual(observed["publication"], [locator["link_id"]])
+        self.assertEqual(observed["workspace"], [locator["workspace_id"]])
+        for key in ("role", "api_key", "authorization", "cookie", "runtime", "legacy_link", "legacy_session"):
             self.assertIsNone(observed[key], key)
         self.assertEqual(observed["probe"], "preserved")
-        self.assertEqual(observed["accept"], "text/event-stream" if operation == "a2a-stream" else "application/json")
-        self.assertEqual(observed["content_type"], "application/json" if "body" in scenario["input"] else None)
-
-    def test_fork_conversation_uses_public_route(self):
-        service = sdk.Client("http://localhost/newmoi", sdk.with_api_key("unused-product-key")).webapp()
-        body = {"request_id": "request-1", "source_message_id": "message-1", "title": "Forked answer"}
-        expected = {"conversation_id": "conversation/2", "title": "Forked answer", "updated_at": "2026-11-10T01:02:03Z"}
-        with patch.object(service, "_request", return_value=expected) as transport:
-            result = service.fork_conversation("conversation/1", body, sdk.with_query_param("webapp", "agent-1"))
-            self.assertEqual(transport.call_count, 1)
-            args = transport.call_args.args
-            self.assertEqual(args[:3], ("POST", "/public/webapp/conversations/conversation%2F1/forks", body))
-            self.assertEqual(len(args[3]), 1)
-            self.assertEqual(result, expected)
+        self.assertEqual(observed["accept"], "application/json")
+        self.assertIsNone(observed["content_type"])
 
     @staticmethod
     def _expects_error(scenario):
-        return scenario["status"] >= 400 or scenario["name"] == "malformed-envelope"
+        return scenario["status"] >= 300 or scenario["name"] == "malformed-envelope"
 
 
 if __name__ == "__main__":

@@ -135,23 +135,16 @@ class CatalogFolderHTTPContractTest(unittest.TestCase):
                 return service.create_table_from_columns(input_value["database_id"], input_value["name"], columns, *options)
             if operation == "table-info":
                 options = []
-                if "name" in input_value:
-                    options.append(sdk.with_table_lookup_name(input_value["name"]))
-                if "database_id" in input_value:
-                    options.append(sdk.with_table_lookup_database_id(input_value["database_id"]))
-                if "database_name" in input_value:
-                    options.append(sdk.with_table_lookup_database_name(input_value["database_name"]))
                 if "include_stats" in input_value:
                     options.append(sdk.with_table_lookup_include_stats(input_value["include_stats"]))
-                return service.table_info(input_value["table_id"], *options)
+                if "database_name" in input_value:
+                    return service.system_table_info(input_value["database_name"], input_value["name"], *options)
+                return service.table_info(input_value["db_name"], input_value["table_name"], *options)
             if operation in ("table-data", "preview-table"):
                 options = []
                 option_factories = {
                     "page": sdk.with_table_data_page,
                     "page_size": sdk.with_table_data_page_size,
-                    "name": sdk.with_table_data_name,
-                    "database_id": sdk.with_table_data_database_id,
-                    "database_name": sdk.with_table_data_database_name,
                     "preview_lines": sdk.with_table_preview_lines,
                     "include_total": sdk.with_table_data_include_total,
                 }
@@ -159,7 +152,10 @@ class CatalogFolderHTTPContractTest(unittest.TestCase):
                     if name in input_value:
                         options.append(factory(input_value[name]))
                 method = service.table_data if operation == "table-data" else service.preview_table
-                return method(input_value["table_id"], *options)
+                if "database_name" in input_value:
+                    method = service.system_table_data if operation == "table-data" else service.preview_system_table
+                    return method(input_value["database_name"], input_value["name"], *options)
+                return method(input_value["db_name"], input_value["table_name"], *options)
             if operation == "files":
                 options = [
                     sdk.with_file_list_filter("file_ext", *input_value["extensions"]),
@@ -185,15 +181,15 @@ class CatalogFolderHTTPContractTest(unittest.TestCase):
             if operation == "trigger-file-workflow":
                 return service.trigger_file_workflow(input_value["volume_id"], *input_value["file_ids"])
             if operation == "multi-table-info":
-                return service.multi_table_info(*input_value["table_ids"])
+                return service.multi_table_info(*[(ref["db_name"], ref["table_name"]) for ref in input_value["tables"]])
             if operation == "delete-table":
-                return service.delete_table(input_value["table_id"])
+                return service.delete_table(input_value["db_name"], input_value["table_name"])
             if operation == "table-exists":
                 return service.table_exists(input_value["database_id"], input_value["name"])
             if operation == "table-full-path":
-                return service.table_full_path(input_value["table_id"])
+                return service.table_full_path(input_value["db_name"], input_value["table_name"])
             if operation == "truncate-table":
-                return service.truncate_table(input_value["table_id"])
+                return service.truncate_table(input_value["db_name"], input_value["table_name"])
             if operation == "table-overview":
                 return service.table_overview(input_value["database_id"])
             if operation == "health":
@@ -227,15 +223,18 @@ class CatalogFolderHTTPContractTest(unittest.TestCase):
                 return service.volume_info(input_value["volume_key"])
             if operation == "delete-volume":
                 return service.delete_volume(input_value["volume_id"])
+            if operation == "volume-full-paths":
+                return service.volume_full_paths(input_value["volume_ids"])
             if operation == "volume-full-path":
                 return service.volume_full_path(input_value["volume_id"])
+            if operation == "table-references":
+                return service.table_references(input_value["db_name"], input_value["table_name"])
             if operation.endswith("-references"):
                 method = {
                     "catalog-references": service.catalog_references,
                     "database-references": service.database_references,
                     "volume-references": service.volume_references,
                     "folder-references": service.folder_references,
-                    "table-references": service.table_references,
                 }[operation]
                 return method(input_value["id"])
             if operation == "list-workspace-files":
@@ -299,6 +298,7 @@ class CatalogFolderHTTPContractTest(unittest.TestCase):
                 "database-info": sdk.DatabaseInfoResult,
                 "database-children": sdk.DatabaseChildrenResult,
                 "volume-info": sdk.VolumeInfoResult,
+                "volume-full-paths": sdk.VolumePathsResult,
                 "volume-full-path": sdk.PathResult,
                 "catalog-references": sdk.RefListResult,
                 "database-references": sdk.RefListResult,

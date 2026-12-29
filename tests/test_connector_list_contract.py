@@ -27,6 +27,15 @@ class ConnectorListContractTest(unittest.TestCase):
                 self.assertEqual(result.total, 1)
                 self._assert_connector(result.connectors[0], name)
 
+    def test_list_summary_count_presence(self):
+        items = sdk_client._connector_list_result({"connectors": [
+            {"related_task_count": 0}, {"related_task_count": 10001}, {"related_task_ids": []}
+        ], "total": 3}).connectors
+        self.assertTrue(items[0].HasField("related_task_count"))
+        self.assertEqual(items[0].related_task_count, 0)
+        self.assertEqual(items[1].related_task_count, 10001)
+        self.assertFalse(items[2].HasField("related_task_count"))
+
     def test_list_rejects_unknown_fields(self):
         connector = self._fixture("connector_list_mysql.json")
         connector["unregistered_field"] = True

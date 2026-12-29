@@ -29,11 +29,14 @@ message DataShareWorkspaceNameListResult {
 
 message DataShareScope {
   string mode = 1;
-  repeated string object_ids = 2 [json_name = "object_ids"];
+  reserved 2;
+  reserved "object_ids";
+  repeated string table_names = 3 [json_name = "table_names"];
 }
 
 message DataShareSourceTable {
-  string id = 1;
+  reserved 1;
+  reserved "id";
   string name = 2;
 }
 

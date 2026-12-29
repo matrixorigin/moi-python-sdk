@@ -580,7 +580,7 @@ class _Handler(BaseHTTPRequestHandler):
                                 "name": "orders-share",
                                 "source_database_id": "101",
                                 "mo_database_name": "orders",
-                                "table_scope": {"mode": "selected", "object_ids": ["201"]},
+                                "table_scope": {"mode": "selected", "table_names": ["201"]},
                                 "obj_display_name": "Orders",
                                 "obj_display_path": "Catalog/Orders",
                                 "targets": [{"workspace_id": "ws-2", "workspace_name": "Target"}],
@@ -602,7 +602,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._json({"code": "OK", "msg": "OK", "data": {"total": 2, "target_total": 5}})
             return
         if self.path.startswith("/newmoi/data-share/source-databases/101/tables"):
-            self._json({"code": "OK", "msg": "OK", "data": {"list": [{"id": "201", "name": "orders"}], "total": 1, "page": 1, "page_size": 20}})
+            self._json({"code": "OK", "msg": "OK", "data": {"list": [{"name": "orders"}], "total": 1, "page": 1, "page_size": 20}})
             return
         if self.path == "/newmoi/data-share/publishes/check-name?name=orders-share":
             self._json({"code": "OK", "msg": "OK", "data": {"available": True}})
@@ -619,7 +619,7 @@ class _Handler(BaseHTTPRequestHandler):
                                 "pub_name": "orders-share",
                                 "source_database_id": "101",
                                 "mo_database_name": "orders",
-                                "table_scope": {"mode": "selected", "object_ids": ["201"]},
+                                "table_scope": {"mode": "selected", "table_names": ["201"]},
                                 "obj_display_name": "Orders",
                                 "obj_display_path": "Catalog/Orders",
                                 "source_workspace_id": "ws-source",
@@ -753,7 +753,7 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path == "/newmoi/user/me/update_info":
             self._json({"code": "OK", "msg": "OK", "data": {"id": "user-1"}})
             return
-        if self.path == "/newmoi/agents/a2a":
+        if self.path in ("/newmoi/agents/a2a", "/newmoi/workspaces/ws-created/agents/agent-1/a2a"):
             self._json({"code": "OK", "msg": "OK", "data": {"kind": "task", "id": "task-1", "turnId": "turn-1"}})
             return
         if self.path == "/newmoi/workflow/v2/custom-operators":
@@ -796,10 +796,10 @@ class _Handler(BaseHTTPRequestHandler):
             self._json({"code": "OK", "msg": "OK", "data": {"file_id": "file-1"}})
             return
         if self.path == "/newmoi/semantic-models/101/sources":
-            self._json({"code": "OK", "msg": "OK", "data": {"sources": [], "jobs": [], "skipped_existing_file_ids": ["file-existing"], "skipped_existing_table_ids": [42]}})
+            self._json({"code": "OK", "msg": "OK", "data": {"sources": [], "jobs": [], "skipped_existing_file_ids": ["file-existing"], "skipped_existing_tables": [{"db_name":"sales","table_name":"orders"}]}})
             return
         if self.path == "/newmoi/semantic-models/101/sources/existence":
-            self._json({"code": "OK", "msg": "OK", "data": {"file_ids": ["file-1"], "table_ids": [10]}})
+            self._json({"code": "OK", "msg": "OK", "data": {"file_ids": ["file-1"], "tables": [{"db_name":"sales","table_name":"orders"}]}})
             return
         if self.path in {
             "/newmoi/semantic-models/source-selections/preview",
@@ -1128,7 +1128,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._json({"code": "OK", "msg": "OK", "data": {"tables": [{"name": "orders", "columns": ["id"]}]}})
             return
         if self.path == "/newmoi/catalog/table/info":
-            self._json({"code": "OK", "msg": "OK", "data": {"name": "orders", "columns": [{"name": "id", "type": "INT"}]}})
+            self._json({"code": "OK", "msg": "OK", "data": {"name": body.get("table_name", "orders"), "columns": [{"name": "id", "type": "INT"}]}})
             return
         if self.path == "/newmoi/catalog/table/data":
             self._json(
@@ -1147,6 +1147,12 @@ class _Handler(BaseHTTPRequestHandler):
                     "data": {"data": [["1"]], "columns": [{"name": "id", "type": "INT"}], "total_rows": 1, "page": 1, "page_size": 0},
                 }
             )
+            return
+        if self.path == "/newmoi/catalog/table/download":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv")
+            self.end_headers()
+            self.wfile.write(b"id\n1\n")
             return
         if self.path == "/newmoi/catalog/table/full_path":
             self._json({"code": "OK", "msg": "OK", "data": {"path": "orders/raw/orders"}})
@@ -1439,7 +1445,7 @@ class _Handler(BaseHTTPRequestHandler):
                         "name": "orders-share",
                         "source_database_id": "101",
                         "mo_database_name": "orders",
-                        "table_scope": {"mode": "selected", "object_ids": ["201"]},
+                        "table_scope": {"mode": "selected", "table_names": ["201"]},
                         "obj_display_name": "Orders",
                         "obj_display_path": "Catalog/Orders",
                         "targets": [{"workspace_id": "ws-2", "workspace_name": "Target"}],
@@ -1462,7 +1468,7 @@ class _Handler(BaseHTTPRequestHandler):
                         "pub_name": "orders-share",
                         "source_database_id": "101",
                         "mo_database_name": "orders",
-                        "table_scope": {"mode": "selected", "object_ids": ["201"]},
+                        "table_scope": {"mode": "selected", "table_names": ["201"]},
                         "source_workspace_id": "ws-source",
                         "source_workspace_name": "Source",
                         "publisher": "alice",
@@ -1670,7 +1676,7 @@ class _Handler(BaseHTTPRequestHandler):
                         "name": "orders-share",
                         "source_database_id": "101",
                         "mo_database_name": "orders",
-                        "table_scope": {"mode": "selected", "object_ids": ["201", "202"]},
+                        "table_scope": {"mode": "selected", "table_names": ["201", "202"]},
                         "targets": [{"workspace_id": "ws-2"}, {"workspace_id": "ws-3"}],
                         "permission": "owner",
                         "remark": "expanded",
@@ -2090,7 +2096,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
             ("POST", "/newmoi/catalog/volume/delete", "ws-created", {"id": 30}),
             ("POST", "/newmoi/catalog/database/delete", "ws-created", {"id": 20}),
             ("POST", "/newmoi/catalog/delete", "ws-created", {"id": 10}),
-            ("DELETE", "/newmoi/workspaces/ws-created", None, None),
+            ("DELETE", "/newmoi/workspaces/ws-created", "ws-created", None),
         ]
         self.assertEqual(_Handler.requests, expected)
         direct_volume = database.prepare_volume("landing")
@@ -2178,6 +2184,14 @@ class WorkspaceFacadeTest(unittest.TestCase):
                 sdk.with_user_github_login("octocat"),
             )
         self.assertEqual(github_conflict_error.exception.code, "ErrInvitationContactConflict")
+        for contact in (sdk.with_user_email("alice@example.test"), sdk.with_user_mobile_number("13800138000"), sdk.with_user_github_login("octocat")):
+            with self.assertRaises(sdk.Error) as conflict:
+                workspace.members().invite("alice", 10, sdk.with_user_sso_account("10086"), contact)
+            self.assertEqual(conflict.exception.code, "ErrInvitationContactConflict")
+        for account in ("", " ", " 10086", "10086 ", "100\n86", "100 86", "a" * 129, "王" * 43):
+            with self.assertRaises(sdk.Error) as invalid:
+                workspace.members().invite("alice", 10, sdk.with_user_sso_account(account), sdk.with_user_role_ids(10))
+            self.assertEqual(invalid.exception.code, "ErrInvitationAccountInvalid")
         with self.assertRaises(sdk.Error) as invalid_github_error:
             workspace.members().invite(
                 "invalid-github", 0,
@@ -2329,7 +2343,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
             ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/database/children", "ws-created", {"id": 20, "include_relation_type": True}),
             ("POST", "/newmoi/catalog/volume/full_path", "ws-created", {"id": 30}),
-            ("POST", "/newmoi/catalog/table/full_path", "ws-created", {"id": 31}),
+            ("POST", "/newmoi/catalog/table/full_path", "ws-created", {"db_name": "raw", "table_name": "orders"}),
         ]
         self.assertEqual(_Handler.requests, expected)
 
@@ -2364,22 +2378,16 @@ class WorkspaceFacadeTest(unittest.TestCase):
         client = sdk.Client(f"http://127.0.0.1:{self.server.server_port}/newmoi", sdk.with_api_key("user-key"))
         catalog = client.catalog("ws-created")
 
-        info = catalog.table_info(
-            0,
-            sdk.with_table_lookup_name("tables"),
-            sdk.with_table_lookup_database_name("system"),
+        info = catalog.system_table_info(
+            "system", "tables",
         )
-        data = catalog.table_data(
-            0,
-            sdk.with_table_data_name("tables"),
-            sdk.with_table_data_database_name("system"),
+        data = catalog.system_table_data(
+            "system", "tables",
             sdk.with_table_data_page(1),
             sdk.with_table_data_page_size(20),
         )
-        preview = catalog.preview_table(
-            0,
-            sdk.with_table_data_name("tables"),
-            sdk.with_table_data_database_name("system"),
+        preview = catalog.preview_system_table(
+            "system", "tables",
             sdk.with_table_preview_lines(10),
         )
 
@@ -2409,15 +2417,50 @@ class WorkspaceFacadeTest(unittest.TestCase):
                 ),
             ],
         )
-        # Package root must re-export the system-table option helpers.
-        self.assertIs(sdk.with_table_lookup_database_name, sdk_client.with_table_lookup_database_name)
-        self.assertIs(sdk.with_table_data_database_name, sdk_client.with_table_data_database_name)
+        for removed in ("with_table_lookup_database_name", "with_table_data_database_name"):
+            self.assertNotIn(removed, sdk.__all__)
+            self.assertFalse(hasattr(sdk, removed))
+            self.assertFalse(hasattr(sdk_client, removed))
 
     def test_product_message_rejects_unknown_response_fields(self):
         with self.assertRaises(sdk.Error) as err:
             sdk_client._catalog_tree_result({"tree": [{"id": 10, "unexpected": True}]})
 
         self.assertEqual(err.exception.code, "ErrResponseInvalid")
+
+    def test_workspace_catalog_table_handle_binds_a_known_table(self):
+        client = sdk.Client(f"http://127.0.0.1:{self.server.server_port}/newmoi", sdk.with_api_key("user-key"))
+        database = sdk.DatabaseHandle(sdk.CatalogHandle(client.workspace("ws-created"), 10, "orders"), 20, "raw")
+        for construct in (lambda: database.table(""), lambda: database.table(31), lambda: sdk.TableHandle(database, "")):
+            with self.assertRaises(sdk.Error) as error:
+                construct()
+            self.assertEqual(error.exception.code, "ErrNameRequired")
+        self.assertEqual(_Handler.requests, [])
+
+        table = database.table("91.daily")
+        self.assertEqual((table.id, table.name), (0, "91.daily"))
+        self.assertEqual(table.info().name, "91.daily")
+        self.assertEqual(table.data().total_rows, 1)
+        self.assertEqual(table.preview().total_rows, 1)
+        stream = table.download()
+        try:
+            self.assertEqual(stream.read(), b"id\n1\n")
+        finally:
+            stream.close()
+        self.assertEqual(table.full_path().path, "orders/raw/orders")
+        table.truncate()
+        table.delete()
+
+        selector = {"db_name": "raw", "table_name": "91.daily"}
+        self.assertEqual(_Handler.requests, [
+            ("POST", "/newmoi/catalog/table/info", "ws-created", {**selector, "include_relation_type": True}),
+            ("POST", "/newmoi/catalog/table/data", "ws-created", selector),
+            ("POST", "/newmoi/catalog/table/preview", "ws-created", selector),
+            ("POST", "/newmoi/catalog/table/download", "ws-created", selector),
+            ("POST", "/newmoi/catalog/table/full_path", "ws-created", selector),
+            ("POST", "/newmoi/catalog/table/truncate", "ws-created", selector),
+            ("POST", "/newmoi/catalog/table/delete", "ws-created", selector),
+        ])
 
     def test_workspace_catalog_table_handle_scopes_database_and_table(self):
         client = sdk.Client(f"http://127.0.0.1:{self.server.server_port}/newmoi", sdk.with_api_key("user-key"))
@@ -2433,7 +2476,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
             sdk.with_table_comment("order table"),
             sdk.with_table_data_file_url("s3://bucket/orders.csv"),
         )
-        known = database.table(31)
+        known = database.table("orders")
         exists = database.table_exists("orders")
         overview = database.table_overview()
         info = table.info()
@@ -2445,7 +2488,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
 
         self.assertEqual(table.id, 31)
         self.assertEqual(table.name, "orders")
-        self.assertEqual(known.id, 31)
+        self.assertEqual(known.id, 0)
         self.assertEqual(created.id, 31)
         self.assertTrue(exists.data)
         self.assertEqual(overview.tables[0].name, "orders")
@@ -2469,18 +2512,18 @@ class WorkspaceFacadeTest(unittest.TestCase):
             ),
             ("POST", "/newmoi/catalog/table/exist", "ws-created", {"database_id": 20, "name": "orders"}),
             ("POST", "/newmoi/catalog/table/overview", "ws-created", {"id": 20}),
-            ("POST", "/newmoi/catalog/table/info", "ws-created", {"id": 31, "include_relation_type": True}),
-            ("POST", "/newmoi/catalog/table/data", "ws-created", {"id": 31, "page": 2, "page_size": 50}),
-            ("POST", "/newmoi/catalog/table/preview", "ws-created", {"id": 31, "preview_lines": 25}),
-            ("POST", "/newmoi/catalog/table/full_path", "ws-created", {"id": 31}),
-            ("POST", "/newmoi/catalog/table/truncate", "ws-created", {"id": 31}),
-            ("POST", "/newmoi/catalog/table/delete", "ws-created", {"id": 31}),
+            ("POST", "/newmoi/catalog/table/info", "ws-created", {"db_name": "raw", "table_name": "orders", "include_relation_type": True}),
+            ("POST", "/newmoi/catalog/table/data", "ws-created", {"db_name": "raw", "table_name": "orders", "page": 2, "page_size": 50}),
+            ("POST", "/newmoi/catalog/table/preview", "ws-created", {"db_name": "raw", "table_name": "orders", "preview_lines": 25}),
+            ("POST", "/newmoi/catalog/table/full_path", "ws-created", {"db_name": "raw", "table_name": "orders"}),
+            ("POST", "/newmoi/catalog/table/truncate", "ws-created", {"db_name": "raw", "table_name": "orders"}),
+            ("POST", "/newmoi/catalog/table/delete", "ws-created", {"db_name":"raw","table_name":"orders"}),
         ]
         self.assertEqual(_Handler.requests, expected)
 
         with self.assertRaises(sdk.Error) as table_error:
-            database.table(0)
-        self.assertEqual(table_error.exception.code, "ErrIDRequired")
+            database.table("")
+        self.assertEqual(table_error.exception.code, "ErrNameRequired")
         with self.assertRaises(sdk.Error) as create_name_error:
             database.create_table_from_columns("", columns)
         self.assertEqual(create_name_error.exception.code, "ErrNameRequired")
@@ -2921,7 +2964,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
                 ),
                 (
                     "POST",
-                    "/newmoi/agents/a2a",
+                    "/newmoi/workspaces/ws-created/agents/agent-1/a2a",
                     "ws-created",
                     {
                         "agent_id": "agent-1",
@@ -2933,7 +2976,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
                 ),
                 (
                     "POST",
-                    "/newmoi/agents/a2a",
+                    "/newmoi/workspaces/ws-created/agents/agent-1/a2a",
                     "ws-created",
                     {
                         "agent_id": "agent-1",
@@ -2945,7 +2988,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
                 ),
                 (
                     "POST",
-                    "/newmoi/agents/a2a",
+                    "/newmoi/workspaces/ws-created/agents/agent-1/a2a",
                     "ws-created",
                     {
                         "agent_id": "agent-1",
@@ -2957,7 +3000,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
                 ),
                 (
                     "POST",
-                    "/newmoi/agents/a2a",
+                    "/newmoi/workspaces/ws-created/agents/agent-1/a2a",
                     "ws-created",
                     {
                         "agent_id": "agent-1",
@@ -3618,13 +3661,13 @@ class WorkspaceFacadeTest(unittest.TestCase):
 
     def test_knowledge_check_source_existence_uses_typed_contract(self):
         client = sdk.Client(f"http://127.0.0.1:{self.server.server_port}/newmoi", sdk.with_api_key("user-key"))
-        result = client.knowledge("ws-created").check_source_existence("101", ["file-1", "file-2"], [10, 20])
+        result = client.knowledge("ws-created").check_source_existence("101", ["file-1", "file-2"], [{"db_name":"sales","table_name":"orders"},{"db_name":"other","table_name":"orders"}])
 
         self.assertEqual(list(result.file_ids), ["file-1"])
-        self.assertEqual(list(result.table_ids), [10])
+        self.assertEqual([table.table_name for table in result.tables], ["orders"])
         self.assertEqual(
             _Handler.requests,
-            [("POST", "/newmoi/semantic-models/101/sources/existence", "ws-created", {"file_ids": ["file-1", "file-2"], "table_ids": [10, 20]})],
+            [("POST", "/newmoi/semantic-models/101/sources/existence", "ws-created", {"file_ids": ["file-1", "file-2"], "tables": [{"db_name":"sales","table_name":"orders"},{"db_name":"other","table_name":"orders"}]})],
         )
 
     def test_knowledge_local_file_uploads_use_multipart_routes(self):
@@ -3777,7 +3820,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
             "101", [], selections=[sdk.SemanticModelSourceSelectionInput("volume_files", volume_id=7, selected_file_ids=["file-existing", "file-new"])],
         )
         self.assertEqual(list(result.skipped_existing_file_ids), ["file-existing"])
-        self.assertEqual(list(result.skipped_existing_table_ids), [42])
+        self.assertEqual([table.table_name for table in result.skipped_existing_tables], ["orders"])
         self.assertEqual(_Handler.requests, [("POST", "/newmoi/semantic-models/101/sources", "ws-created", {
             "sources": [], "source_selections": [{"kind": "volume_files", "volume_id": 7, "all_selected": False, "selected_file_ids": ["file-existing", "file-new"]}],
         })])
@@ -4764,13 +4807,13 @@ class WorkspaceFacadeTest(unittest.TestCase):
         publish, created = workspace.create_data_share_publish(
             "orders-share",
             "101",
-            sdk.DataShareScope(mode="selected", object_ids=["201"]),
+            sdk.DataShareScope(mode="selected", table_names=["201"]),
             ["ws-2"],
             sdk.with_data_share_remark("daily"),
         )
         known_publish = workspace.data_share_publish("publish-1")
         updated = publish.update(
-            sdk.with_data_share_update_table_scope(sdk.DataShareScope(mode="selected", object_ids=["201", "202"])),
+            sdk.with_data_share_update_table_scope(sdk.DataShareScope(mode="selected", table_names=["201", "202"])),
             sdk.with_data_share_update_target_workspace_ids("ws-2", "ws-3"),
             sdk.with_data_share_update_remark("expanded"),
         )
@@ -4790,7 +4833,6 @@ class WorkspaceFacadeTest(unittest.TestCase):
         self.assertEqual(summary.total, 2)
         self.assertEqual(summary.target_total, 5)
         self.assertEqual(source_tables.total, 1)
-        self.assertEqual(source_tables.list[0].id, "201")
         self.assertEqual(source_tables.list[0].name, "orders")
         self.assertTrue(checked_name.available)
         self.assertEqual(publish.id, "publish-1")
@@ -4798,7 +4840,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
         self.assertEqual(created.id, "publish-1")
         self.assertEqual(created.source_database_id, "101")
         self.assertEqual(created.mo_database_name, "orders")
-        self.assertEqual(list(created.table_scope.object_ids), ["201"])
+        self.assertEqual(list(created.table_scope.table_names), ["201"])
         self.assertEqual(created.obj_display_name, "Orders")
         self.assertEqual(created.obj_display_path, "Catalog/Orders")
         self.assertEqual(created.targets[0].workspace_id, "ws-2")
@@ -4828,7 +4870,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
                 {
                     "name": "orders-share",
                     "source_database_id": "101",
-                    "table_scope": {"mode": "selected", "object_ids": ["201"]},
+                    "table_scope": {"mode": "selected", "table_names": ["201"]},
                     "target_workspace_ids": ["ws-2"],
                     "remark": "daily",
                 },
@@ -4837,7 +4879,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
                 "PUT",
                 "/newmoi/data-share/publishes/publish-1",
                 "ws-created",
-                {"table_scope": {"mode": "selected", "object_ids": ["201", "202"]}, "target_workspace_ids": ["ws-2", "ws-3"], "remark": "expanded"},
+                {"table_scope": {"mode": "selected", "table_names": ["201", "202"]}, "target_workspace_ids": ["ws-2", "ws-3"], "remark": "expanded"},
             ),
             ("GET", "/newmoi/data-share/subscriptions?status=pending", "ws-created", None),
             ("POST", "/newmoi/data-share/subscriptions/sub-1/subscribe", "ws-created", {"sub_name": "orders-copy"}),
@@ -4850,7 +4892,7 @@ class WorkspaceFacadeTest(unittest.TestCase):
             workspace.data_share_publish("")
         self.assertEqual(publish_error.exception.code, "ErrIDRequired")
         with self.assertRaises(sdk.Error) as create_publish_error:
-            workspace.create_data_share_publish("", "101", sdk.DataShareScope(mode="selected", object_ids=["201"]), ["ws-2"])
+            workspace.create_data_share_publish("", "101", sdk.DataShareScope(mode="selected", table_names=["201"]), ["ws-2"])
         self.assertEqual(create_publish_error.exception.code, "ErrNameRequired")
         with self.assertRaises(sdk.Error) as subscription_error:
             workspace.data_share_subscription("")

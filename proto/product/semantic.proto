@@ -124,8 +124,8 @@ message SemanticModelSource {
   string kb_resource_id = 7 [json_name = "kb_resource_id"];
   string source_file_id = 8 [json_name = "source_file_id"];
   string kb_file_id = 9 [json_name = "kb_file_id"];
-  int64 source_table_id = 10 [json_name = "source_table_id"];
-  int64 kb_table_id = 11 [json_name = "kb_table_id"];
+  reserved 10, 11;
+  reserved "source_table_id", "kb_table_id";
   string display_name = 12 [json_name = "display_name"];
   repeated string path = 13;
   string source_path = 14 [json_name = "source_path"];
@@ -147,7 +147,8 @@ message SemanticModelSource {
   int64 updated_at = 30 [json_name = "updated_at"];
   string error = 31;
   string governance_status = 32 [json_name = "governance_status"];
-  string legacy_origin = 33 [json_name = "legacy_origin"];
+  reserved 33;
+  reserved "legacy_origin";
 }
 
 message KnowledgeBaseSourceJobRun {
@@ -161,8 +162,10 @@ message KnowledgeBaseSourceJobRun {
   string workflow_execution_id = 8 [json_name = "workflow_execution_id"];
   string source_file_id = 9 [json_name = "source_file_id"];
   string kb_file_id = 10 [json_name = "kb_file_id"];
-  int64 source_table_id = 11 [json_name = "source_table_id"];
-  int64 kb_table_id = 12 [json_name = "kb_table_id"];
+  reserved 11, 12;
+  reserved "source_table_id", "kb_table_id";
+  string db_name = 18 [json_name = "db_name"];
+  string table_name = 19 [json_name = "table_name"];
   int64 retry_count = 13 [json_name = "retry_count"];
   int64 next_retry_at = 14 [json_name = "next_retry_at"];
   string error = 15;
@@ -176,8 +179,10 @@ message KnowledgeBaseSourceJobView {
   string job_status = 3 [json_name = "job_status"];
   string source_file_id = 4 [json_name = "source_file_id"];
   string kb_file_id = 5 [json_name = "kb_file_id"];
-  int64 source_table_id = 6 [json_name = "source_table_id"];
-  int64 kb_table_id = 7 [json_name = "kb_table_id"];
+  reserved 6, 7;
+  reserved "source_table_id", "kb_table_id";
+  string db_name = 12 [json_name = "db_name"];
+  string table_name = 13 [json_name = "table_name"];
   string error = 8;
   int64 updated_at = 9 [json_name = "updated_at"];
   bool reconcile_required = 10 [json_name = "reconcile_required"];
@@ -201,16 +206,21 @@ message SemanticModelAppendSourcesResult {
   repeated SemanticModelSource sources = 2;
   repeated KnowledgeBaseSourceJobRun jobs = 3;
   repeated string skipped_existing_file_ids = 4 [json_name = "skipped_existing_file_ids"];
-  repeated int64 skipped_existing_table_ids = 5 [json_name = "skipped_existing_table_ids"];
+  reserved 5;
+  reserved "skipped_existing_table_ids";
+  repeated KnowledgeTableName skipped_existing_tables = 6 [json_name = "skipped_existing_tables"];
 }
 
 message SemanticModelSourceListResult {
   repeated SemanticModelSource items = 1;
   int32 total = 2;
-  bool legacy_backfill_required = 3 [json_name = "legacy_backfill_required"];
+  reserved 3;
+  reserved "legacy_backfill_required";
   int32 page = 4;
   int32 page_size = 5 [json_name = "page_size"];
   string display_status = 6 [json_name = "display_status"];
+  int32 file_count = 7 [json_name = "file_count"];
+  int32 table_count = 8 [json_name = "table_count"];
 }
 
 message SemanticModelSourceSelectionPreviewResult {
@@ -225,9 +235,16 @@ message SemanticModelSourceJobListResult {
   bool reconcile_required = 3 [json_name = "reconcile_required"];
 }
 
+message KnowledgeTableName {
+  string db_name = 1 [json_name = "db_name"];
+  string table_name = 2 [json_name = "table_name"];
+}
+
 message SemanticModelSourceExistenceResult {
   repeated string file_ids = 1 [json_name = "file_ids"];
-  repeated int64 table_ids = 2 [json_name = "table_ids"];
+  reserved 2;
+  reserved "table_ids";
+  repeated KnowledgeTableName tables = 3;
 }
 
 message SemanticModelSourcePreview {

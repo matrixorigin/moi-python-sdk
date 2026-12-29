@@ -533,19 +533,17 @@
     "cli_args": [
       "workspace-table-columns",
       "--json",
-      "{\"database_id\":7,\"table_id\":12,\"table_name\":\"orders\"}"
+      "{\"db_name\":\"sales\",\"table_name\":\"orders\"}"
     ],
     "method": "POST",
     "path": "/table/columns",
     "query": "",
     "request": {
-      "database_id": 7,
-      "table_id": 12,
+      "db_name": "sales",
       "table_name": "orders"
     },
     "sdk_request": {
-      "database_id": 7,
-      "table_id": 12,
+      "db_name": "sales",
       "table_name": "orders"
     },
     "input": {},

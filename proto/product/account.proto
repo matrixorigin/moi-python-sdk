@@ -124,6 +124,6 @@ message BillingMeterRolloutResult {
 }
 
 message ServiceAccountWorkspace {string workspace_id=1;string display_name=2;string remote_version=3;}
-message ServiceAccountWorkspaceList {repeated ServiceAccountWorkspace items=1;}
+message ServiceAccountWorkspaceList {repeated ServiceAccountWorkspace items=1; string next_cursor=2;}
 message ServiceAccountRole {int64 role_id=1;string display_name=2;}
 message ServiceAccountRoleList {repeated ServiceAccountRole items=1;string remote_version=2;}

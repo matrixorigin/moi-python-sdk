@@ -100,7 +100,7 @@ class WorkspaceHTTPContractTest(unittest.TestCase):
         self.assertEqual(observed["path"], scenario["path"])
         self.assertEqual(observed["query"], {key: [value] for key, value in scenario.get("query", {}).items()})
         self.assertEqual(observed["api_key"], "user-key")
-        self.assertIsNone(observed["workspace"])
+        self.assertEqual(observed["workspace"], scenario.get("workspace_header"))
         self.assertEqual(observed["body"], scenario["request"])
 
     def _assert_result(self, scenario, result):

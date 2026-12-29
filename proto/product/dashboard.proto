@@ -16,7 +16,10 @@ message TaskExecutionOverviewResult {
 }
 
 message DataDashboardSourceInput {
-  int64 table_id = 1 [json_name = "table_id"];
+  reserved 1;
+  reserved "table_id";
+  string database_name = 2 [json_name = "database_name"];
+  string table_name = 3 [json_name = "table_name"];
 }
 
 message DataDashboardMutationRequest {

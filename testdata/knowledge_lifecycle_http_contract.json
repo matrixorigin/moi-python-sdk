@@ -112,14 +112,24 @@
     "response": {"code":"OK","msg":"ok","data":{"updated":false,"deleted":true}}
   },
   {
-    "name": "preview source selections preserves zero and large IDs",
+    "name": "preview source selections preserves numeric and dotted table names",
     "operation": "preview-source-selection-counts",
     "method": "POST",
     "path": "/newmoi/semantic-models/source-selections/preview",
-    "input": {"selections":[{"kind":"database_tables","database_id":17,"all_selected":false,"selected_table_ids":[0,9007199254740993],"excluded_table_ids":[],"filters":{"table_name":"","file_ext":[]}}]},
-    "request": {"source_selections":[{"kind":"database_tables","database_id":17,"all_selected":false,"selected_table_ids":[0,9007199254740993]}]},
+    "input": {"selections":[{"kind":"database_tables","database_id":17,"db_name":"warehouse","all_selected":false,"selected_table_names":["123","sales.orders"],"excluded_table_names":[],"filters":{"table_name":"","file_ext":[]}}]},
+    "request": {"source_selections":[{"kind":"database_tables","database_id":17,"db_name":"warehouse","all_selected":false,"selected_table_names":["123","sales.orders"]}]},
     "status": 200,
     "response": {"code":"OK","msg":"ok","data":{"file_count":0,"table_count":2,"total_count":2}}
+  },
+  {
+    "name": "preview select all except a named table",
+    "operation": "preview-source-selection-counts",
+    "method": "POST",
+    "path": "/newmoi/semantic-models/source-selections/preview",
+    "input": {"selections":[{"kind":"database_tables","database_id":17,"db_name":"warehouse","all_selected":true,"excluded_table_names":["sales.orders"]}]},
+    "request": {"source_selections":[{"kind":"database_tables","database_id":17,"db_name":"warehouse","all_selected":true,"excluded_table_names":["sales.orders"]}]},
+    "status": 200,
+    "response": {"code":"OK","msg":"ok","data":{"file_count":0,"table_count":1,"total_count":1}}
   },
   {
     "name": "preview model source selections keeps explicit empty array",
@@ -160,7 +170,7 @@
     "input": {"model_id":"model-1"},
     "request": null,
     "status": 200,
-    "response": {"code":"OK","msg":"ok","data":{"items":[{"job_id":"job-1","source_id":"source-1","job_status":"failed","source_file_id":"file-1","kb_file_id":"kb-file-1","source_table_id":0,"kb_table_id":9007199254740993,"error":"owner error","updated_at":1,"reconcile_required":true,"created_at":0}],"total":1,"reconcile_required":true}}
+    "response": {"code":"OK","msg":"ok","data":{"items":[{"job_id":"job-1","source_id":"source-1","job_status":"failed","source_file_id":"file-1","kb_file_id":"kb-file-1","db_name":"sales","table_name":"orders","error":"owner error","updated_at":1,"reconcile_required":true,"created_at":0}],"total":1,"reconcile_required":true}}
   },
   {
     "name": "source jobs propagate owner error",
@@ -201,7 +211,7 @@
     "input": {"model_id":"model-1"},
     "request": null,
     "status": 200,
-    "response": {"code":"OK","msg":"ok","data":{"items":[],"total":0,"legacy_backfill_required":false,"page":0,"page_size":0}}
+    "response": {"code":"OK","msg":"ok","data":{"items":[],"total":0,"page":0,"page_size":0}}
   },
   {
     "name": "list sources page includes display status",
@@ -212,27 +222,27 @@
     "input": {"model_id":"model-1","page":1,"page_size":20,"include_display_status_present":true,"include_display_status":true},
     "request": null,
     "status": 200,
-    "response": {"code":"OK","msg":"ok","data":{"items":[{"row_id":"row-1","source_id":"file-1","source_type":"catalog_file","model_id":101,"source_file_id":"file-1","kb_file_id":"kb-1","source_table_id":0,"kb_table_id":0,"display_name":"资料","path":[],"size_bytes":0,"row_count":9007199254740993,"ingest_status":"ready","enabled":false,"expires_at":0,"expired":false,"effective_enabled":false,"force_enabled_after_expiry":false,"tags":[],"created_by":"alice","updated_by":"","updated_at":0,"error":"","governance_status":"disabled"}],"total":1,"legacy_backfill_required":false,"page":1,"page_size":20,"display_status":"ready"}}
+    "response": {"code":"OK","msg":"ok","data":{"items":[{"row_id":"row-1","source_id":"file-1","source_type":"catalog_file","model_id":101,"source_file_id":"file-1","kb_file_id":"kb-1","display_name":"资料","path":[],"size_bytes":0,"row_count":9007199254740993,"ingest_status":"ready","enabled":false,"expires_at":0,"expired":false,"effective_enabled":false,"force_enabled_after_expiry":false,"tags":[],"created_by":"alice","updated_by":"","updated_at":0,"error":"","governance_status":"disabled"}],"total":1,"page":1,"page_size":20,"display_status":"ready"}}
   },
   {
     "name": "check source existence",
     "operation": "check-source-existence",
     "method": "POST",
     "path": "/newmoi/semantic-models/model-1/sources/existence",
-    "input": {"model_id":"model-1","file_ids":["file/1","file-2"],"table_ids":[0,9007199254740993]},
-    "request": {"file_ids":["file/1","file-2"],"table_ids":[0,9007199254740993]},
+    "input": {"model_id":"model-1","file_ids":["file/1","file-2"],"tables":[{"db_name":"other","table_name":"orders"},{"db_name":"sales","table_name":"orders"}]},
+    "request": {"file_ids":["file/1","file-2"],"tables":[{"db_name":"other","table_name":"orders"},{"db_name":"sales","table_name":"orders"}]},
     "status": 200,
-    "response": {"code":"OK","msg":"ok","data":{"file_ids":["file/1"],"table_ids":[9007199254740993]}}
+    "response": {"code":"OK","msg":"ok","data":{"file_ids":["file/1"],"tables":[{"db_name":"sales","table_name":"orders"}]}}
   },
   {
     "name": "check source existence preserves explicit empty arrays",
     "operation": "check-source-existence",
     "method": "POST",
     "path": "/newmoi/semantic-models/model-1/sources/existence",
-    "input": {"model_id":"model-1","file_ids":[],"table_ids":[]},
-    "request": {"file_ids":[],"table_ids":[]},
+    "input": {"model_id":"model-1","file_ids":[],"tables":[]},
+    "request": {"file_ids":[],"tables":[]},
     "status": 200,
-    "response": {"code":"OK","msg":"ok","data":{"file_ids":[],"table_ids":[]}}
+    "response": {"code":"OK","msg":"ok","data":{"file_ids":[],"tables":[]}}
   },
   {
     "name": "append sources preserves explicit empty sources and selections",
@@ -242,17 +252,7 @@
     "input": {"model_id":"model-1","sources":[],"selections_present":true,"selections":[]},
     "request": {"sources":[],"source_selections":[]},
     "status": 200,
-    "response": {"code":"OK","msg":"ok","data":{"data_domain":{"model_id":101,"catalog_id":17},"sources":[],"jobs":[],"skipped_existing_file_ids":[],"skipped_existing_table_ids":[]}}
-  },
-  {
-    "name": "backfill legacy sources",
-    "operation": "backfill-legacy-sources",
-    "method": "POST",
-    "path": "/newmoi/semantic-models/model-1/sources/backfill-legacy",
-    "input": {"model_id":"model-1"},
-    "request": null,
-    "status": 200,
-    "response": {"code":"OK","msg":"ok","data":{"updated":true,"deleted":false}}
+    "response": {"code":"OK","msg":"ok","data":{"data_domain":{"model_id":101,"catalog_id":17},"sources":[],"jobs":[],"skipped_existing_file_ids":[],"skipped_existing_tables":[]}}
   },
   {
     "name": "upload model local file multipart",

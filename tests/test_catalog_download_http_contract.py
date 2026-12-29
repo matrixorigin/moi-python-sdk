@@ -57,11 +57,11 @@ class CatalogDownloadHTTPContractTest(unittest.TestCase):
         if scenario.get("operation") == "preview-file":
             stream = service.preview_file(input_value["volume_id"], input_value["file_id"])
         elif scenario.get("operation") == "download-table":
-            stream = service.download_table(input_value["table_id"])
+            stream = service.download_table(input_value["db_name"], input_value["table_name"])
         elif scenario.get("operation") == "download-workspace-file":
             stream = service.download_workspace_file(input_value["file_id"])
         elif scenario.get("operation") == "preview-workspace-file":
-            stream = service.preview_workspace_file(input_value["file_id"])
+            stream = service.preview_workspace_file(input_value["file_id"], width=input_value.get("width"))
         elif scenario.get("operation") == "catalog-file-content":
             stream = service.catalog_file_content(input_value["file_id"], input_value["capability"])
         else:

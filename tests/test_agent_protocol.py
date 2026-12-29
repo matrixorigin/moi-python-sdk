@@ -42,7 +42,7 @@ class _AgentProtocolHandler(BaseHTTPRequestHandler):
                 "body": body,
             }
         )
-        if self.path == "/newmoi/agents/a2a":
+        if self.path == "/newmoi/workspaces/workspace%201/agents/agent/a2a":
             payload = json.dumps({"jsonrpc": "2.0", "id": "request", "error": {"code": -32005, "message": "权限不足", "data": {"reason": "PLUGIN_SETUP_FORBIDDEN"}}}).encode("utf-8")
             self.send_response(403)
             self.send_header("X-Request-ID", "header-request")
@@ -128,6 +128,13 @@ class AgentProtocolTest(unittest.TestCase):
 
     def setUp(self):
         _AgentProtocolHandler.requests = []
+
+    def test_a2a_path_depends_on_selector_not_identity(self):
+        for options in ((sdk.with_api_key("test-key"),), (sdk.with_unauthenticated(), sdk.with_custom_header("X-Webapp-Session", "session"), sdk.with_custom_header("X-Webapp-Link", "link"))):
+            agent = sdk.Client(f"http://127.0.0.1:{self.server.server_port}/newmoi", *options).agents("ws")
+            self.assertEqual(agent._a2a_path(sdk.AgentSelector(agent_code="explore")), "/agents/a2a")
+            selector = sdk.AgentSelector(agent_id="agent", agent_workspace_id="system")
+            self.assertEqual(agent._a2a_path(selector), "/workspaces/ws/agents/agent/a2a?agent_workspace_id=system")
 
     def test_a2a_http_error_preserves_owner_contract(self):
         client = sdk.Client(f"http://127.0.0.1:{self.server.server_port}/newmoi", sdk.with_api_key("test-key"))
